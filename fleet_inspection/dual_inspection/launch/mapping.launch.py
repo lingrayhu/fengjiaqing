@@ -43,8 +43,6 @@ def setup(context):
                         '-x', str(x), '-y', str(y), '-z', '0.005', '-Y', str(yaw)]),
         Node(package='tf2_ros', executable='static_transform_publisher',
              arguments=['--x', '-0.064', '--z', '0.132', '--frame-id', 'robot1/base_link', '--child-frame-id', 'robot1/laser']),
-        Node(package='dual_inspection', executable='laser_colors', output='screen',
-             parameters=[{'robots': 'robot1'}]),
         Node(package='slam_toolbox', executable='async_slam_toolbox_node', output='screen',
              parameters=[{
                  'use_sim_time': True, 'mode': 'mapping', 'map_frame': 'map',

@@ -90,8 +90,6 @@ def setup(context):
             condition=IfCondition(LaunchConfiguration('auto_shutdown')),
         ),
         dispatcher,
-        Node(package='dual_inspection', executable='laser_colors', output='screen',
-             parameters=[{'robots': 'robot1,robot2'}]),
         Node(
             package='dual_inspection', executable='dashboard', output='screen',
             parameters=[{

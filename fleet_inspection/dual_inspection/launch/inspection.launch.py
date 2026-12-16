@@ -99,8 +99,6 @@ def setup(context):
             condition=IfCondition(LaunchConfiguration('auto_shutdown')),
         ),
         dispatcher,
-        Node(package='dual_inspection', executable='laser_colors', output='screen',
-             parameters=[{'robots': 'robot1,robot2,robot3'}]),
         Node(package='rviz2', executable='rviz2', name='inspection_rviz',
              arguments=['-d', str(directory / 'inspection.rviz')],
              parameters=[{'use_sim_time': True}],

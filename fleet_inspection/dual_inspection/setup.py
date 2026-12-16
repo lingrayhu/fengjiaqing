@@ -25,7 +25,6 @@ setup(
     entry_points={
         'console_scripts': [
             'dispatcher = dual_inspection.dispatcher:main',
-            'laser_colors = dual_inspection.laser_colors:main',
         ],
     },
 )

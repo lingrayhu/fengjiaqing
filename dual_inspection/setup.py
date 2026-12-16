@@ -22,7 +22,6 @@ setup(
         'console_scripts': [
             'dashboard = dual_inspection.dashboard:main',
             'dispatcher = dual_inspection.dispatcher:main',
-            'laser_colors = dual_inspection.laser_colors:main',
         ],
     },
 )
