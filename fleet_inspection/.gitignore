@@ -1,0 +1,7 @@
+/build/
+/install/
+/log/
+/inspection_runs/
+/rmf_demos
+__pycache__/
+*.py[cod]

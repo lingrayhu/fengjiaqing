@@ -1,0 +1,128 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import (
+    DeclareLaunchArgument, EmitEvent, ExecuteProcess, GroupAction, IncludeLaunchDescription,
+    OpaqueFunction, RegisterEventHandler, SetEnvironmentVariable,
+)
+from launch.conditions import IfCondition
+from launch.event_handlers import OnProcessExit, OnShutdown
+from launch.events import Shutdown
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
+
+from dual_inspection.office import HOMES, make_world
+from dual_inspection.scenario import make_params, make_robot
+from dual_inspection.visualization import make_rviz
+
+
+def setup(context):
+    temporary = TemporaryDirectory(prefix='dual-inspection-')
+    directory = Path(temporary.name)
+    make_world(directory, LaunchConfiguration('map_repo').perform(context))
+    make_rviz(directory)
+    gazebo = Path(get_package_share_directory('gazebo_ros'))
+    nav2 = Path(get_package_share_directory('nav2_bringup'))
+    world_localization = LaunchConfiguration('localization').perform(context) == 'world'
+    actions = [
+        RegisterEventHandler(OnShutdown(on_shutdown=[
+            OpaqueFunction(function=lambda _: temporary.cleanup() or [])
+        ])),
+        SetEnvironmentVariable('GAZEBO_MODEL_DATABASE_URI', ''),
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(str(gazebo / 'launch/gzserver.launch.py')),
+            launch_arguments={'world': str(directory / 'lab.world'), 'server_required': 'true'}.items(),
+        ),
+        ExecuteProcess(cmd=['gzclient'], condition=IfCondition(LaunchConfiguration('gui'))),
+    ]
+    for name, pose in HOMES.items():
+        x, y, yaw = pose
+        make_robot(directory, name, '0.13 0.55 0.95 1' if name == 'robot1' else '0.95 0.48 0.17 1')
+        params = make_params(directory, nav2 / 'params/nav2_params.yaml', name, pose, world_localization)
+        if world_localization:
+            actions.append(Node(
+                package='tf2_ros', executable='static_transform_publisher',
+                namespace=name, name='world_to_odom',
+                arguments=['--frame-id', 'map', '--child-frame-id', f'{name}/odom'],
+                remappings=[('/tf_static', 'tf_static')],
+            ))
+        actions.extend([
+            Node(package='gazebo_ros', executable='spawn_entity.py',
+                 arguments=['-file', str(directory / f'{name}.sdf'), '-entity', name,
+                            '-x', str(x), '-y', str(y), '-z', '0.005', '-Y', str(yaw)]),
+            Node(package='tf2_ros', executable='static_transform_publisher',
+                 namespace=name, name='laser_transform',
+                 arguments=['--z', '0.22', '--frame-id', f'{name}/base_link',
+                            '--child-frame-id', f'{name}/laser'],
+                 remappings=[('/tf_static', 'tf_static')]),
+            GroupAction([IncludeLaunchDescription(
+                PythonLaunchDescriptionSource(str(nav2 / 'launch/bringup_launch.py')),
+                launch_arguments={
+                    'namespace': name, 'use_namespace': 'true', 'use_sim_time': 'true',
+                    'map': str(directory / 'lab.yaml'), 'params_file': str(params),
+                    'use_composition': 'False', 'log_level': 'warn',
+                }.items(),
+            )]),
+        ])
+    dispatcher = Node(
+        package='dual_inspection', executable='dispatcher', output='screen',
+        parameters=[{
+            'use_sim_time': True,
+            'world_localization': world_localization,
+            'policy': LaunchConfiguration('policy'),
+            'auto_inject': ParameterValue(LaunchConfiguration('auto_inject'), value_type=bool),
+            'output_dir': LaunchConfiguration('output_dir'),
+            'e2_dwell': ParameterValue(LaunchConfiguration('e2_dwell'), value_type=float),
+            'start_delay': ParameterValue(LaunchConfiguration('start_delay'), value_type=float),
+            'inject_delay': ParameterValue(LaunchConfiguration('inject_delay'), value_type=float),
+            'auto_shutdown': ParameterValue(LaunchConfiguration('auto_shutdown'), value_type=bool),
+            'shutdown_delay': ParameterValue(LaunchConfiguration('shutdown_delay'), value_type=float),
+        }],
+    )
+    actions.extend([
+        RegisterEventHandler(
+            OnProcessExit(target_action=dispatcher,
+                          on_exit=[EmitEvent(event=Shutdown(reason='Inspection dispatcher exited'))]),
+            condition=IfCondition(LaunchConfiguration('auto_shutdown')),
+        ),
+        dispatcher,
+        Node(
+            package='dual_inspection', executable='dashboard', output='screen',
+            parameters=[{
+                'map_file': str(directory / 'lab.yaml'),
+                'auto_inject': ParameterValue(LaunchConfiguration('auto_inject'), value_type=bool),
+            }],
+            condition=IfCondition(LaunchConfiguration('dashboard')),
+        ),
+        Node(package='rviz2', executable='rviz2', name='inspection_rviz',
+             arguments=['-d', str(directory / 'inspection.rviz')],
+             parameters=[{'use_sim_time': True}],
+             condition=IfCondition(LaunchConfiguration('rviz'))),
+    ])
+    return actions
+
+
+def generate_launch_description():
+    return LaunchDescription([
+        DeclareLaunchArgument('map_repo', default_value='rmf_demos',
+                              description='Path to the Open-RMF rmf_demos checkout'),
+        DeclareLaunchArgument('localization', default_value='world', choices=['world', 'amcl'],
+                              description='Use Gazebo world odometry or laser AMCL for navigation'),
+        DeclareLaunchArgument('auto_shutdown', default_value='false'),
+        DeclareLaunchArgument('shutdown_delay', default_value='5.0'),
+        DeclareLaunchArgument('gui', default_value='false'),
+        DeclareLaunchArgument('dashboard', default_value='false'),
+        DeclareLaunchArgument('rviz', default_value='true'),
+        DeclareLaunchArgument('auto_inject', default_value='true'),
+        DeclareLaunchArgument('e2_dwell', default_value='4.0',
+                              description='Inspection dwell time at E2 in simulation seconds'),
+        DeclareLaunchArgument('start_delay', default_value='0.0'),
+        DeclareLaunchArgument('inject_delay', default_value='0.0'),
+        DeclareLaunchArgument('policy', default_value='dynamic', choices=['dynamic', 'fixed']),
+        DeclareLaunchArgument('output_dir', default_value='./inspection_runs'),
+        OpaqueFunction(function=setup),
+    ])
