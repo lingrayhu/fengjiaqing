@@ -1,3 +1,4 @@
+from glob import glob
 from setuptools import setup
 
 setup(
@@ -12,6 +13,8 @@ setup(
             'launch/demo.launch.py',
             'launch/mapping.launch.py',
         ]),
+        ('share/dual_inspection/models/turtlebot3_waffle_pi',
+         glob('models/turtlebot3_waffle_pi/*')),
     ],
     install_requires=['setuptools'],
     zip_safe=True,
@@ -22,6 +25,7 @@ setup(
     entry_points={
         'console_scripts': [
             'dispatcher = dual_inspection.dispatcher:main',
+            'laser_colors = dual_inspection.laser_colors:main',
         ],
     },
 )

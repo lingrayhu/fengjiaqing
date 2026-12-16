@@ -16,6 +16,11 @@ BLUE = (0.12, 0.63, 1.0)
 GREEN = (0.20, 0.82, 0.48)
 GOLD = (1.0, 0.75, 0.18)
 INK = (0.12, 0.17, 0.22)
+LASER_COLORS = {
+    'robot1': (1.0, 0.0, 0.0),
+    'robot2': (0.0, 0.35, 1.0),
+    'robot3': (1.0, 0.9, 0.0),
+}
 
 
 def marker(index, kind, x, y, z, rgb, alpha=1.0):
@@ -123,6 +128,7 @@ def make_rviz(directory, mapping=False, map_topic='/robot1/map'):
         if mapping and name != 'robot1':
             continue
         color = '; '.join(str(round(channel * 255)) for channel in rgb)
+        laser_color = '; '.join(str(round(channel * 255)) for channel in LASER_COLORS[name])
         displays.append({
             'Class': 'rviz_common/Group', 'Name': f'/{name}', 'Enabled': True,
             'Displays': [
@@ -132,7 +138,7 @@ def make_rviz(directory, mapping=False, map_topic='/robot1/map'):
                  'Offset': {'X': 0, 'Y': 0, 'Z': 0.13}, 'Pose Style': 'None'},
                 {'Class': 'rviz_default_plugins/LaserScan', 'Name': 'Laser Scan', 'Enabled': True,
                  'Topic': topic(f'/{name}/scan', reliability='Best Effort'),
-                 'Color Transformer': 'FlatColor', 'Color': color, 'Decay Time': 0,
+                 'Color Transformer': 'FlatColor', 'Color': laser_color, 'Decay Time': 0,
                  'Style': 'Points', 'Size (Pixels)': 2, 'Alpha': 0.48},
                 {'Class': 'rviz_default_plugins/Polygon', 'Name': 'Robot Footprint', 'Enabled': False,
                  'Topic': topic(f'/{name}/local_costmap/published_footprint'), 'Color': color, 'Alpha': 1.0},

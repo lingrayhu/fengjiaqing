@@ -62,7 +62,7 @@ def setup(context):
                             '-x', str(x), '-y', str(y), '-z', '0.005', '-Y', str(yaw)]),
             Node(package='tf2_ros', executable='static_transform_publisher',
                  namespace=name, name='laser_transform',
-                 arguments=['--z', '0.22', '--frame-id', f'{name}/base_link',
+                 arguments=['--x', '-0.064', '--z', '0.132', '--frame-id', f'{name}/base_link',
                             '--child-frame-id', f'{name}/laser'],
                  remappings=[('/tf_static', 'tf_static')]),
             GroupAction([IncludeLaunchDescription(
@@ -99,6 +99,8 @@ def setup(context):
             condition=IfCondition(LaunchConfiguration('auto_shutdown')),
         ),
         dispatcher,
+        Node(package='dual_inspection', executable='laser_colors', output='screen',
+             parameters=[{'robots': 'robot1,robot2,robot3'}]),
         Node(package='rviz2', executable='rviz2', name='inspection_rviz',
              arguments=['-d', str(directory / 'inspection.rviz')],
              parameters=[{'use_sim_time': True}],

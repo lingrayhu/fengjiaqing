@@ -1,3 +1,4 @@
+from glob import glob
 from setuptools import setup
 
 setup(
@@ -8,6 +9,8 @@ setup(
         ('share/ament_index/resource_index/packages', ['resource/dual_inspection']),
         ('share/dual_inspection', ['package.xml']),
         ('share/dual_inspection/launch', ['launch/inspection.launch.py']),
+        ('share/dual_inspection/models/turtlebot3_waffle_pi',
+         glob('models/turtlebot3_waffle_pi/*')),
     ],
     install_requires=['setuptools'],
     zip_safe=True,
@@ -19,6 +22,7 @@ setup(
         'console_scripts': [
             'dashboard = dual_inspection.dashboard:main',
             'dispatcher = dual_inspection.dispatcher:main',
+            'laser_colors = dual_inspection.laser_colors:main',
         ],
     },
 )

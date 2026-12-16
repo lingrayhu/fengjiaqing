@@ -1,0 +1,5 @@
+TurtleBot3 Waffle Pi robot model
+Upstream: https://github.com/ROBOTIS-GIT/turtlebot3 (branch: humble)
+Assets: turtlebot3_description/meshes/{bases/waffle_pi_base.stl,sensors/lds.stl,wheels/left_tire.stl,wheels/right_tire.stl}
+License: Apache-2.0 (see LICENSE)
+Note: STL meshes are vertex-clustered/decimated for lightweight Gazebo rendering.
