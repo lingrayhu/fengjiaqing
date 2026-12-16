@@ -119,6 +119,44 @@ def _cylinder_part(name, pose, radius, length, color, collision=False):
     return xml
 
 
+def _sphere_part(name, pose, radius, color, collision=False):
+    x, y, z, roll, pitch, yaw = pose
+    geometry = f'<geometry><sphere><radius>{radius}</radius></sphere></geometry>'
+    xml = (f'<visual name="v_{name}"><pose>{x} {y} {z} {roll} {pitch} {yaw}</pose>'
+           f'{geometry}{_material(color)}</visual>')
+    if collision:
+        xml += (f'<collision name="c_{name}"><pose>{x} {y} {z} {roll} {pitch} {yaw}</pose>'
+                f'{geometry}</collision>')
+    return xml
+
+
+def _mesh_part(name, mesh_file, x, y, z, center_xy, yaw=0.0, scale=(1.0, 1.0, 1.0)):
+    """Place a textured Collada mesh with its raw XY center at local (x, y)."""
+    cx, cy = center_xy
+    sx, sy, sz = scale
+    cos_y, sin_y = math.cos(yaw), math.sin(yaw)
+    rx = cx * sx * cos_y - cy * sy * sin_y
+    ry = cx * sx * sin_y + cy * sy * cos_y
+    tx, ty = x - rx, y - ry
+    return (f'<visual name="v_{name}"><pose>{tx} {ty} {z} 0 0 {yaw}</pose>'
+            f'<geometry><mesh><uri>model://office_props/meshes/{mesh_file}</uri>'
+            f'<scale>{sx} {sy} {sz}</scale></mesh></geometry></visual>')
+
+
+def _tree_visual(name, mesh_file, branch_material, bark_material, x, y, z, scale, yaw=0.0):
+    """Add textured tree branch and bark submeshes from the local tree models."""
+    def visual(part, submesh, material):
+        return (f'<visual name="v_{name}_{part}"><pose>{x} {y} {z} 0 0 {yaw}</pose>'
+                f'<geometry><mesh><uri>model://office_props/meshes/{mesh_file}</uri>'
+                f'<scale>{scale} {scale} {scale}</scale>'
+                f'<submesh><name>{submesh}</name></submesh></mesh></geometry>'
+                f'<material><script><uri>model://office_props/materials/scripts</uri>'
+                f'<uri>model://office_props/materials/textures</uri>'
+                f'<name>{material}</name></script></material></visual>')
+    return (visual('branch', 'Branch', branch_material) +
+            visual('bark', 'Bark', bark_material))
+
+
 def _model(world, name, x, y, yaw, body):
     world.append(ET.fromstring(f'''<model name="{name}"><static>true</static>
       <pose>{x} {y} 0 0 0 {yaw}</pose><link name="body">{body}</link></model>'''))
@@ -130,54 +168,116 @@ def _include(world, model_name, x, y, yaw=0.0, z=0.0, name=None):
                                f'<pose>{x} {y} {z} 0 0 {yaw}</pose></include>'))
 
 
-def _chair_parts(parts, prefix, x, y, yaw, fabric):
-    cos, sin = math.cos(yaw), math.sin(yaw)
-
-    def point(lx, ly):
-        return x + lx * cos - ly * sin, y + lx * sin + ly * cos
-
-    parts.append(_cylinder_part(f'{prefix}_base', (x, y, 0.05, 0, 0, 0), 0.25, 0.06, METAL))
-    parts.append(_cylinder_part(f'{prefix}_post', (x, y, 0.26, 0, 0, 0), 0.035, 0.38, METAL))
-    parts.append(_box_part(f'{prefix}_seat', (x, y, 0.47, 0, 0, yaw), (0.46, 0.44, 0.07), fabric))
-    bx, by = point(0.0, 0.23)
-    parts.append(_box_part(f'{prefix}_back', (bx, by, 0.78, 0, 0, yaw), (0.44, 0.07, 0.44), fabric))
-    for side in (-1, 1):
-        ax, ay = point(side * 0.27, 0.02)
-        parts.append(_box_part(f'{prefix}_arm_{side}', (ax, ay, 0.63, 0, 0, yaw),
-                               (0.05, 0.26, 0.04), METAL))
-
-
-def _workstation(world, paint_obstacle, name, x, y, yaw, fabric):
+def _workstation(world, paint_obstacle, name, x, y, yaw, fabric, variant=0):
     parts = []
-    parts.append(_box_part('desk_top', (0, 0, 0.74, 0, 0, 0), (1.25, 0.62, 0.045), DESK_WOOD))
-    parts.append(_box_part('desk_edge', (0, -0.29, 0.70, 0, 0, 0), (1.20, 0.04, 0.07), DARK_WOOD))
-    for sx in (-0.57, 0.57):
-        for sy in (-0.25, 0.25):
-            parts.append(_box_part(f'leg_{sx}_{sy}', (sx, sy, 0.36, 0, 0, 0),
-                                   (0.05, 0.05, 0.72), METAL))
-    parts.append(_box_part('pedestal', (-0.36, 0.0, 0.32, 0, 0, 0), (0.38, 0.50, 0.58), '0.72 0.74 0.76 1'))
-    for dz in (0.20, 0.34, 0.48):
-        parts.append(_box_part(f'drawer_{dz}', (-0.36, 0.255, dz, 0, 0, 0),
-                               (0.32, 0.025, 0.11), '0.62 0.65 0.68 1'))
-        parts.append(_box_part(f'handle_{dz}', (-0.36, 0.275, dz, 0, 0, 0),
-                               (0.16, 0.02, 0.018), METAL))
-    # Monitor, keyboard and desk accessories on the far (north) side of the desk.
-    parts.append(_box_part('monitor_base', (0.04, -0.15, 0.775, 0, 0, 0),
-                           (0.26, 0.16, 0.025), BLACK))
-    parts.append(_box_part('monitor_neck', (0.04, -0.20, 0.90, 0, 0, 0),
-                           (0.05, 0.045, 0.24), BLACK))
-    parts.append(_box_part('monitor_panel', (0.04, -0.215, 1.07, 0, 0, 0),
-                           (0.62, 0.035, 0.36), SCREEN))
-    parts.append(_box_part('monitor_glow', (0.04, -0.195, 1.07, 0, 0, 0),
-                           (0.56, 0.008, 0.30), '0.20 0.36 0.48 1'))
-    parts.append(_box_part('keyboard', (0.04, 0.08, 0.775, 0, 0, 0),
-                           (0.42, 0.14, 0.02), '0.16 0.18 0.21 1'))
-    parts.append(_box_part('mouse', (0.32, 0.08, 0.775, 0, 0, 0),
-                           (0.06, 0.09, 0.025), '0.16 0.18 0.21 1'))
-    parts.append(_box_part('notebook', (-0.33, 0.06, 0.772, 0, 0, 0.08),
-                           (0.22, 0.30, 0.015), WHITE))
-    parts.append(_cylinder_part('mug', (0.47, -0.04, 0.805, 0, 0, 0), 0.045, 0.10, '0.86 0.86 0.82 1'))
-    _chair_parts(parts, 'chair', 0.0, 0.86, 0.0, fabric)
+    # Textured wood desk from the local WPR office furniture library.
+    parts.append(_mesh_part('desk', 'table.dae', 0.0, 0.0, 0.0,
+                            center_xy=(0.25, 0.6), yaw=math.pi / 2))
+    # Low fabric divider on the far side of the desk, with metal edge trim.
+    parts.append(_box_part('divider', (0, -0.27, 0.94, 0, 0, 0),
+                           (1.16, 0.035, 0.28), '0.40 0.45 0.50 1'))
+    parts.append(_box_part('divider_trim', (0, -0.27, 0.805, 0, 0, 0),
+                           (1.18, 0.045, 0.025), METAL))
+    # Desktop PC tower under the right side of the desk.
+    parts.append(_box_part('pc_tower', (0.45, 0.02, 0.31, 0, 0, 0),
+                           (0.18, 0.40, 0.58), '0.11 0.12 0.14 1'))
+    parts.append(_box_part('pc_front', (0.45, 0.225, 0.31, 0, 0, 0),
+                           (0.15, 0.02, 0.52), '0.18 0.19 0.21 1'))
+    parts.append(_box_part('pc_led', (0.42, 0.238, 0.52, 0, 0, 0),
+                           (0.025, 0.012, 0.025), '0.25 0.78 0.92 1'))
+    parts.append(_box_part('pc_drive', (0.46, 0.238, 0.14, 0, 0, 0),
+                           (0.10, 0.012, 0.035), '0.30 0.32 0.35 1'))
+
+    # Monitors: some workstations have dual displays, others a single display.
+    if variant % 3 == 1:
+        monitor_centers = (-0.27, 0.27)
+        panel_width = 0.47
+    else:
+        monitor_centers = (0.02 if variant % 2 else -0.02,)
+        panel_width = 0.60
+    for index, cx in enumerate(monitor_centers):
+        prefix = f'monitor_{index}'
+        parts.append(_box_part(f'{prefix}_base', (cx, -0.10, 0.792, 0, 0, 0),
+                               (0.26, 0.17, 0.015), '0.16 0.17 0.19 1'))
+        parts.append(_cylinder_part(f'{prefix}_neck', (cx, -0.15, 0.88, 0, 0, 0),
+                                    0.022, 0.18, METAL))
+        parts.append(_box_part(f'{prefix}_hinge', (cx, -0.16, 0.97, 0, 0, 0),
+                               (0.11, 0.045, 0.055), BLACK))
+        # Tilt the screen slightly upward (roll) so it reads as a display from above.
+        parts.append(_box_part(f'{prefix}_frame', (cx, -0.185, 1.075, 0.22, 0, 0),
+                               (panel_width, 0.035, 0.36), '0.075 0.082 0.10 1'))
+        parts.append(_box_part(f'{prefix}_screen', (cx, -0.162, 1.075, 0.22, 0, 0),
+                               (panel_width - 0.055, 0.012, 0.305), '0.14 0.33 0.46 1'))
+        parts.append(_box_part(f'{prefix}_window', (cx - panel_width * 0.16, -0.154, 1.10, 0.22, 0, 0),
+                               (panel_width * 0.42, 0.008, 0.18), '0.72 0.82 0.88 1'))
+        parts.append(_box_part(f'{prefix}_bar', (cx + panel_width * 0.24, -0.154, 1.01, 0.22, 0, 0),
+                               (panel_width * 0.26, 0.008, 0.06), '0.24 0.56 0.68 1'))
+        parts.append(_box_part(f'{prefix}_led', (cx, -0.166, 0.90, 0.22, 0, 0),
+                               (0.025, 0.008, 0.012), '0.30 0.82 0.95 1'))
+
+    # Full keyboard with individual key caps and a space bar.
+    parts.append(_box_part('kb_base', (0.02, 0.115, 0.793, 0, 0, 0),
+                           (0.43, 0.16, 0.016), '0.15 0.16 0.18 1'))
+    for row in range(4):
+        for col in range(11):
+            key_x = -0.175 + col * 0.035
+            key_y = 0.065 + row * 0.032
+            shade = '0.26 0.29 0.32 1' if (row + col) % 5 == 0 else '0.065 0.075 0.095 1'
+            parts.append(_box_part(f'key_{row}_{col}', (key_x, key_y, 0.804, 0, 0, 0),
+                                   (0.027, 0.024, 0.010), shade))
+    parts.append(_box_part('kb_space', (0.03, 0.045, 0.804, 0, 0, 0),
+                           (0.16, 0.021, 0.010), '0.065 0.075 0.095 1'))
+    # Mouse with a rounded top.
+    parts.append(_box_part('mouse_base', (0.31, 0.105, 0.792, 0, 0, 0),
+                           (0.055, 0.095, 0.018), '0.15 0.16 0.18 1'))
+    parts.append(_sphere_part('mouse_top', (0.31, 0.105, 0.808, 0, 0, 0),
+                              0.034, '0.20 0.22 0.25 1'))
+    # Desk accessories vary between workstations.
+    parts.append(_box_part('notebook', (-0.43, 0.10, 0.792, 0, 0, 0.12),
+                           (0.18, 0.25, 0.016), WHITE))
+    parts.append(_box_part('notebook_cover', (-0.43, 0.10, 0.802, 0, 0, 0.12),
+                           (0.18, 0.25, 0.004), '0.30 0.42 0.55 1'))
+    parts.append(_cylinder_part('mug', (0.45, -0.07, 0.835, 0, 0, 0),
+                                0.045, 0.11, '0.88 0.87 0.82 1'))
+    parts.append(_box_part('sticky_yellow', (-0.53, -0.10, 0.793, 0, 0, 0.10),
+                           (0.075, 0.075, 0.006), '0.95 0.84 0.28 1'))
+    parts.append(_box_part('sticky_pink', (-0.53, -0.02, 0.793, 0, 0, -0.06),
+                           (0.075, 0.075, 0.006), '0.93 0.52 0.62 1'))
+    parts.append(_cylinder_part('pen_cup', (-0.49, 0.27, 0.83, 0, 0, 0),
+                                0.045, 0.10, '0.22 0.30 0.38 1'))
+    for pen_i, (dx, dy, color) in enumerate(((0.012, 0.006, '0.12 0.20 0.45 1'),
+                                             (-0.014, -0.008, '0.76 0.22 0.16 1'),
+                                             (0.002, -0.015, '0.18 0.55 0.28 1'))):
+        parts.append(_cylinder_part(f'pen_{pen_i}', (-0.49 + dx, 0.27 + dy, 0.90, 0.08 * pen_i, 0.05, 0),
+                                    0.009, 0.16, color))
+    if variant % 2 == 0:
+        # Articulated desk lamp.
+        parts.append(_cylinder_part('lamp_base', (0.50, -0.16, 0.798, 0, 0, 0),
+                                    0.075, 0.025, '0.18 0.19 0.21 1'))
+        parts.append(_cylinder_part('lamp_arm_1', (0.50, -0.16, 0.98, 0.15, 0.25, 0),
+                                    0.013, 0.38, METAL))
+        parts.append(_cylinder_part('lamp_arm_2', (0.43, -0.10, 1.20, 0.9, -0.3, 0),
+                                    0.012, 0.28, METAL))
+        parts.append(_cylinder_part('lamp_shade', (0.34, -0.04, 1.20, 0.5, 0.4, 0),
+                                    0.085, 0.10, '0.24 0.26 0.29 1'))
+        parts.append(_sphere_part('lamp_bulb', (0.34, -0.04, 1.155, 0, 0, 0),
+                                  0.038, '0.98 0.92 0.70 1'))
+    if variant % 3 == 2:
+        # Small desktop potted conifer with textured foliage.
+        parts.append(_cylinder_part('desk_pot', (0.50, 0.08, 0.818, 0, 0, 0),
+                                    0.052, 0.075, '0.78 0.74 0.68 1'))
+        parts.append(_cylinder_part('desk_pot_rim', (0.50, 0.08, 0.858, 0, 0, 0),
+                                    0.058, 0.018, '0.65 0.58 0.50 1'))
+        parts.append(_cylinder_part('desk_soil', (0.50, 0.08, 0.865, 0, 0, 0),
+                                    0.046, 0.012, '0.18 0.13 0.09 1'))
+        parts.append(_tree_visual('desk_bonsai', 'pine_tree.dae',
+                                  'Office/PineBranch', 'Office/PineBark',
+                                  0.50, 0.08, 0.852, 0.055, variant * 0.7))
+    # Textured wooden chair with a fabric seat cushion.
+    parts.append(_mesh_part('chair_mesh', 'chair.dae', 0.0, 0.86, 0.0,
+                            center_xy=(0.24, 0.225), yaw=-math.pi / 2))
+    parts.append(_box_part('chair_cushion', (0.0, 0.86, 0.505, 0, 0, -math.pi / 2),
+                           (0.39, 0.37, 0.045), fabric))
     # Single collision volume covers the desk and the tucked chair footprint.
     parts.append(_box_part('collision', (0.0, 0.38, 0.42, 0, 0, 0), (1.35, 1.48, 0.84), BLACK, collision=True))
     _model(world, name, x, y, yaw, ''.join(parts))
@@ -186,19 +286,25 @@ def _workstation(world, paint_obstacle, name, x, y, yaw, fabric):
 
 def _meeting_table(world, paint_obstacle, x, y, yaw=0.0):
     parts = []
-    parts.append(_box_part('table_top', (0, 0, 0.76, 0, 0, 0), (2.0, 0.9, 0.06), DARK_WOOD))
-    parts.append(_box_part('table_trim', (0, 0, 0.70, 0, 0, 0), (1.86, 0.78, 0.06), '0.32 0.23 0.15 1'))
-    for sx in (-0.82, 0.82):
-        for sy in (-0.30, 0.30):
-            parts.append(_box_part(f'table_leg_{sx}_{sy}', (sx, sy, 0.36, 0, 0, 0),
-                                   (0.07, 0.07, 0.72), METAL))
-    parts.append(_box_part('conference_phone', (0, 0.05, 0.81, 0, 0, 0),
-                           (0.26, 0.22, 0.05), '0.12 0.13 0.15 1'))
-    parts.append(_box_part('papers', (-0.50, -0.08, 0.80, 0, 0, 0.15),
-                           (0.28, 0.20, 0.015), WHITE))
-    for sx in (-0.50, 0.50):
-        _chair_parts(parts, f'north_{sx}', sx, -0.72, math.pi, FABRIC_BLUE)
-        _chair_parts(parts, f'south_{sx}', sx, 0.72, 0.0, FABRIC_BLUE)
+    # Detailed wood table scaled to a boardroom size.
+    parts.append(_mesh_part('meeting_table_mesh', 'table.dae', 0.0, 0.0, 0.0,
+                            center_xy=(0.25, 0.6), yaw=math.pi / 2, scale=(1.8, 1.7, 0.98)))
+    parts.append(_box_part('conference_phone', (0, 0.04, 0.795, 0, 0, 0),
+                           (0.26, 0.22, 0.045), '0.12 0.13 0.15 1'))
+    parts.append(_box_part('papers_a', (-0.48, -0.08, 0.79, 0, 0, 0.15),
+                           (0.28, 0.20, 0.012), WHITE))
+    parts.append(_box_part('papers_b', (0.42, 0.10, 0.79, 0, 0, -0.12),
+                           (0.24, 0.18, 0.012), '0.90 0.91 0.86 1'))
+    parts.append(_cylinder_part('meeting_mug_a', (-0.12, 0.16, 0.83, 0, 0, 0),
+                                0.043, 0.10, '0.88 0.87 0.82 1'))
+    parts.append(_cylinder_part('meeting_mug_b', (0.65, -0.12, 0.83, 0, 0, 0),
+                                0.043, 0.10, '0.22 0.35 0.52 1'))
+    for chair_index, (cx, cy, chair_yaw) in enumerate((
+        (-0.55, -0.72, math.pi / 2), (0.0, -0.72, math.pi / 2), (0.55, -0.72, math.pi / 2),
+        (-0.55, 0.72, -math.pi / 2), (0.0, 0.72, -math.pi / 2), (0.55, 0.72, -math.pi / 2),
+    )):
+        parts.append(_mesh_part(f'meeting_chair_{chair_index}', 'chair.dae', cx, cy, 0.0,
+                                center_xy=(0.24, 0.225), yaw=chair_yaw))
     parts.append(_box_part('collision', (0, 0, 0.40, 0, 0, 0), (2.0, 2.0, 0.80), BLACK, collision=True))
     _model(world, 'meeting_table', x, y, yaw, ''.join(parts))
     paint_obstacle(x, y, 2.0, 2.0, yaw)
@@ -232,9 +338,13 @@ def _pantry_counter(world, paint_obstacle):
 
 
 def _lounge_chair(world, paint_obstacle, name, x, y, yaw, fabric):
-    parts = []
-    _chair_parts(parts, 'chair', 0.0, 0.0, 0.0, fabric)
-    parts.append(_box_part('collision', (0, 0, 0.42, 0, 0, 0), (0.62, 0.62, 0.84), BLACK, collision=True))
+    parts = [
+        _mesh_part('chair_mesh', 'chair.dae', 0.0, 0.0, 0.0,
+                   center_xy=(0.24, 0.225), yaw=0.0),
+        _box_part('chair_cushion', (0.0, 0.0, 0.505, 0, 0, 0),
+                  (0.39, 0.37, 0.045), fabric),
+        _box_part('collision', (0, 0, 0.42, 0, 0, 0), (0.62, 0.62, 0.84), BLACK, collision=True),
+    ]
     _model(world, name, x, y, yaw, ''.join(parts))
     paint_obstacle(x, y, 0.62, 0.62, yaw)
 
@@ -242,26 +352,64 @@ def _lounge_chair(world, paint_obstacle, name, x, y, yaw, fabric):
 def _reception_desk(world, paint_obstacle, x, y):
     parts = []
     parts.append(_box_part('front_panel', (0, 0.28, 0.52, 0, 0, 0), (2.3, 0.12, 1.00), DESK_WOOD))
+    parts.append(_box_part('front_inset', (0, 0.345, 0.56, 0, 0, 0),
+                           (2.05, 0.02, 0.64), '0.48 0.35 0.23 1'))
     parts.append(_box_part('desk_top', (0, 0, 1.00, 0, 0, 0), (2.4, 0.78, 0.06), DARK_WOOD))
     parts.append(_box_part('side_left', (-1.10, -0.05, 0.50, 0, 0, 0), (0.10, 0.68, 0.96), DESK_WOOD))
     parts.append(_box_part('side_right', (1.10, -0.05, 0.50, 0, 0, 0), (0.10, 0.68, 0.96), DESK_WOOD))
-    parts.append(_box_part('monitor', (-0.62, -0.14, 1.18, 0, 0, 0), (0.56, 0.035, 0.34), SCREEN))
-    parts.append(_box_part('monitor_stand', (-0.62, -0.12, 1.03, 0, 0, 0), (0.20, 0.14, 0.03), BLACK))
-    parts.append(_box_part('keyboard', (0.25, -0.05, 1.03, 0, 0, 0), (0.42, 0.14, 0.02), BLACK))
-    _chair_parts(parts, 'reception_chair', 0.0, -0.72, math.pi, FABRIC_GREY)
+    # Reception monitor with bezel, screen, stand and small logo light.
+    parts.append(_box_part('monitor_base', (-0.62, -0.10, 1.035, 0, 0, 0),
+                           (0.25, 0.16, 0.015), BLACK))
+    parts.append(_cylinder_part('monitor_neck', (-0.62, -0.14, 1.12, 0, 0, 0), 0.022, 0.15, METAL))
+    parts.append(_box_part('monitor_frame', (-0.62, -0.165, 1.30, 0.22, 0, 0),
+                           (0.58, 0.035, 0.35), '0.075 0.082 0.10 1'))
+    parts.append(_box_part('monitor_screen', (-0.62, -0.143, 1.30, 0.22, 0, 0),
+                           (0.52, 0.012, 0.295), '0.14 0.33 0.46 1'))
+    parts.append(_box_part('monitor_window', (-0.70, -0.135, 1.32, 0.22, 0, 0),
+                           (0.20, 0.008, 0.16), '0.72 0.82 0.88 1'))
+    parts.append(_box_part('monitor_led', (-0.62, -0.146, 1.13, 0.22, 0, 0),
+                           (0.025, 0.008, 0.012), '0.30 0.82 0.95 1'))
+    # Keyboard with keys and a phone / visitor log on the counter.
+    parts.append(_box_part('keyboard_base', (0.25, -0.04, 1.035, 0, 0, 0),
+                           (0.43, 0.16, 0.016), '0.15 0.16 0.18 1'))
+    for row in range(4):
+        for col in range(11):
+            parts.append(_box_part(f'rec_key_{row}_{col}',
+                                   (0.07 + col * 0.035, -0.095 + row * 0.032, 1.046, 0, 0, 0),
+                                   (0.027, 0.024, 0.010),
+                                   '0.26 0.29 0.32 1' if (row + col) % 5 == 0 else '0.065 0.075 0.095 1'))
+    parts.append(_box_part('phone', (0.80, 0.01, 1.06, 0, 0, -0.15),
+                           (0.20, 0.24, 0.045), '0.13 0.14 0.16 1'))
+    parts.append(_box_part('phone_handset', (0.80, -0.04, 1.09, 0, 0, -0.15),
+                           (0.06, 0.21, 0.035), '0.20 0.21 0.24 1'))
+    parts.append(_box_part('visitor_log', (0.34, 0.27, 1.035, 0, 0, 0.08),
+                           (0.22, 0.30, 0.016), '0.92 0.92 0.88 1'))
+    parts.append(_mesh_part('reception_chair_mesh', 'chair.dae', 0.0, -0.72, 0.0,
+                            center_xy=(0.24, 0.225), yaw=math.pi / 2))
+    parts.append(_box_part('reception_cushion', (0.0, -0.72, 0.505, 0, 0, math.pi / 2),
+                           (0.39, 0.37, 0.045), FABRIC_GREY))
     parts.append(_box_part('collision', (0, -0.05, 0.45, 0, 0, 0), (2.4, 1.55, 0.90), BLACK, collision=True))
     _model(world, 'reception_desk', x, y, 0.0, ''.join(parts))
     paint_obstacle(x, y - 0.05, 2.4, 1.55, 0.0)
 
 
-def _plant(world, paint_obstacle, name, x, y):
+def _plant(world, paint_obstacle, name, x, y, tree='oak', scale=0.17, yaw=0.0):
     parts = [
-        _cylinder_part('pot', (0, 0, 0.20, 0, 0, 0), 0.18, 0.40, '0.62 0.43 0.30 1'),
-        _cylinder_part('stem', (0, 0, 0.62, 0, 0, 0), 0.035, 0.55, '0.24 0.35 0.20 1'),
-        _box_part('leaf_a', (0, 0.0, 0.95, 0, 0, 0.4), (0.46, 0.30, 0.34), '0.18 0.48 0.24 1'),
-        _box_part('leaf_b', (0.04, 0.03, 1.10, 0, 0, -0.5), (0.38, 0.26, 0.28), '0.22 0.55 0.27 1'),
-        _box_part('collision', (0, 0, 0.55, 0, 0, 0), (0.42, 0.42, 1.10), BLACK, collision=True),
+        _cylinder_part('saucer', (0, 0, 0.012, 0, 0, 0), 0.215, 0.022, '0.38 0.36 0.33 1'),
+        _cylinder_part('pot', (0, 0, 0.24, 0, 0, 0), 0.18, 0.43, '0.72 0.69 0.64 1'),
+        _cylinder_part('pot_band', (0, 0, 0.36, 0, 0, 0), 0.188, 0.07, '0.42 0.39 0.35 1'),
+        _cylinder_part('pot_rim', (0, 0, 0.47, 0, 0, 0), 0.205, 0.05, '0.64 0.61 0.56 1'),
+        _cylinder_part('soil', (0, 0, 0.495, 0, 0, 0), 0.17, 0.025, '0.17 0.13 0.09 1'),
     ]
+    if tree == 'pine':
+        parts.append(_tree_visual('tree', 'pine_tree.dae',
+                                  'Office/PineBranch', 'Office/PineBark',
+                                  0.0, 0.0, 0.49, scale, yaw))
+    else:
+        parts.append(_tree_visual('tree', 'oak_tree.dae',
+                                  'Office/OakBranch', 'Office/OakBark',
+                                  0.0, 0.0, 0.49, scale, yaw))
+    parts.append(_box_part('collision', (0, 0, 0.55, 0, 0, 0), (0.42, 0.42, 1.10), BLACK, collision=True))
     _model(world, name, x, y, 0.0, ''.join(parts))
     paint_obstacle(x, y, 0.44, 0.44, 0.0)
 
@@ -336,19 +484,19 @@ def make_world(directory, repository=None):
         (7.80, -2.00, math.pi), (7.80, -4.70, 0.0),
     )):
         _workstation(world, paint_obstacle, f'west_desk_{i}', x, y, yaw,
-                     FABRIC_BLUE if i % 2 == 0 else FABRIC_GREY)
+                     FABRIC_BLUE if i % 2 == 0 else FABRIC_GREY, variant=i)
     for i, (x, y, yaw) in enumerate((
         (11.55, -8.90, 0.0), (12.90, -8.90, 0.0),
         (14.25, -8.90, 0.0), (15.60, -8.90, 0.0),
     )):
         _workstation(world, paint_obstacle, f'central_desk_{i}', x, y, yaw,
-                     FABRIC_GREEN if i % 2 == 0 else FABRIC_GREY)
+                     FABRIC_GREEN if i % 2 == 0 else FABRIC_GREY, variant=i + 2)
     for i, (x, y, yaw) in enumerate((
         (20.35, -2.00, math.pi), (21.70, -2.00, math.pi),
         (20.35, -4.70, 0.0), (21.70, -4.70, 0.0),
     )):
         _workstation(world, paint_obstacle, f'east_desk_{i}', x, y, yaw,
-                     FABRIC_BLUE if i % 2 == 0 else FABRIC_GREY)
+                     FABRIC_BLUE if i % 2 == 0 else FABRIC_GREY, variant=i + 1)
 
     _meeting_table(world, paint_obstacle, 3.10, -2.95)
     box(world, 'meeting_tv', 3.1, -1.13, 1.35, (1.5, 0.05, 0.75), BLACK, collision=False)
@@ -377,10 +525,10 @@ def make_world(directory, repository=None):
         _include(world, 'cabinet', x, y, 0.0, name=f'cabinet_{i}')
         paint_obstacle(x, y, 0.48, 0.48)
 
-    _plant(world, paint_obstacle, 'plant_west', 1.45, -6.05)
-    _plant(world, paint_obstacle, 'plant_lobby', 15.85, -2.85)
-    _plant(world, paint_obstacle, 'plant_south', 14.15, -12.28)
-    _plant(world, paint_obstacle, 'plant_east', 19.20, -1.55)
+    _plant(world, paint_obstacle, 'plant_west', 1.45, -6.05, tree='oak', scale=0.15, yaw=0.5)
+    _plant(world, paint_obstacle, 'plant_lobby', 15.85, -2.85, tree='oak', scale=0.17, yaw=1.4)
+    _plant(world, paint_obstacle, 'plant_south', 14.15, -12.28, tree='pine', scale=0.25, yaw=0.4)
+    _plant(world, paint_obstacle, 'plant_east', 19.20, -1.55, tree='oak', scale=0.16, yaw=2.2)
 
     # Route strips and inspection/charging pads are visual only.
     for route, ((x0, y), (x1, _)) in ROUTES.items():

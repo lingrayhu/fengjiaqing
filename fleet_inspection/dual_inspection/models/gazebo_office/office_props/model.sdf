@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<sdf version="1.6">
+  <model name="office_props">
+    <static>true</static>
+    <link name="link">
+      <visual name="visual">
+        <geometry><box><size>0.01 0.01 0.01</size></box></geometry>
+      </visual>
+    </link>
+  </model>
+</sdf>

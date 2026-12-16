@@ -1,0 +1,59 @@
+material Office/OakBranch
+{
+  technique
+  {
+    pass
+    {
+      cull_hardware none
+      alpha_rejection greater 128
+      texture_unit
+      {
+        texture oak_branch.png
+      }
+    }
+  }
+}
+
+material Office/OakBark
+{
+  technique
+  {
+    pass
+    {
+      texture_unit
+      {
+        texture oak_bark.png
+      }
+    }
+  }
+}
+
+material Office/PineBranch
+{
+  technique
+  {
+    pass
+    {
+      cull_hardware none
+      alpha_rejection greater 128
+      texture_unit
+      {
+        texture pine_branch.png
+      }
+    }
+  }
+}
+
+material Office/PineBark
+{
+  technique
+  {
+    pass
+    {
+      texture_unit
+      {
+        texture pine_bark.png
+      }
+    }
+  }
+}
