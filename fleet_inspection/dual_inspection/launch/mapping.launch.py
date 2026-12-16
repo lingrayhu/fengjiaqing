@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
@@ -28,10 +29,16 @@ def setup(context):
     make_rviz(directory, mapping=True)
     gazebo = Path(get_package_share_directory('gazebo_ros'))
     x, y, yaw = HOMES['robot1']
+    model_path = os.pathsep.join(filter(None, (
+        str(Path(get_package_share_directory('dual_inspection')) / 'models' / 'gazebo_office'),
+        str(Path.home() / '.gazebo' / 'models'),
+        os.environ.get('GAZEBO_MODEL_PATH'),
+    )))
     return [
         RegisterEventHandler(OnShutdown(on_shutdown=[
             OpaqueFunction(function=lambda _: temporary.cleanup() or [])
         ])),
+        SetEnvironmentVariable('GAZEBO_MODEL_PATH', model_path),
         SetEnvironmentVariable('GAZEBO_MODEL_DATABASE_URI', ''),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(str(gazebo / 'launch/gzserver.launch.py')),
@@ -60,7 +67,8 @@ def setup(context):
 
 def generate_launch_description():
     return LaunchDescription([
-        DeclareLaunchArgument('map_repo', default_value='rmf_demos'),
+        DeclareLaunchArgument('map_repo', default_value='rmf_demos',
+                              description='Legacy argument kept for compatibility; the office world is self-contained'),
         DeclareLaunchArgument('gui', default_value='true'),
         DeclareLaunchArgument('rviz', default_value='true'),
         OpaqueFunction(function=setup),

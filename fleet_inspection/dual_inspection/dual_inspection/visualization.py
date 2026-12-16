@@ -78,9 +78,9 @@ def make_markers(robots, status):
     )):
         markers.append(route_marker(57 + index, route, ROBOT_COLORS.get(owner, color)))
     markers.extend([
-        label(52, f"Bypass | {bypass or 'free'}", 14.0, -10.71, INK, 0.20),
-        label(53, f"Main aisle | {corridor or 'free'}", 13.4, -6.61, INK, 0.20),
-        label(55, f"East return | {status['east_return'] or 'free'}", 20.5, -1.95, INK, 0.23),
+        label(52, f"Bypass | {bypass or 'free'}", 14.0, -10.85, INK, 0.20),
+        label(53, f"Main aisle | {corridor or 'free'}", 13.4, -6.35, INK, 0.20),
+        label(55, f"East return | {status['east_return'] or 'free'}", 18.7, -1.80, INK, 0.23),
     ])
 
     for index, robot in enumerate(robots):

@@ -12,7 +12,7 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('map', default_value='', description='Saved Nav2 map YAML in Office coordinates'),
         DeclareLaunchArgument('map_repo', default_value='rmf_demos',
-                              description='Path to the Open-RMF rmf_demos checkout'),
+                              description='Legacy argument kept for compatibility; the office world is self-contained'),
         DeclareLaunchArgument('output_dir', default_value='./inspection_runs'),
         DeclareLaunchArgument('auto_inject', default_value='true',
                               description='Automatically submit the E3 inspection'),

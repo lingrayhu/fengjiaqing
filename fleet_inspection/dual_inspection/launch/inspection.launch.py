@@ -1,5 +1,6 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
@@ -32,11 +33,17 @@ def setup(context):
     make_rviz(directory, map_topic='/inspection/display_map' if display_map else '/robot1/map')
     gazebo = Path(get_package_share_directory('gazebo_ros'))
     nav2 = Path(get_package_share_directory('nav2_bringup'))
+    model_path = os.pathsep.join(filter(None, (
+        str(Path(get_package_share_directory('dual_inspection')) / 'models' / 'gazebo_office'),
+        str(Path.home() / '.gazebo' / 'models'),
+        os.environ.get('GAZEBO_MODEL_PATH'),
+    )))
     world_localization = LaunchConfiguration('localization').perform(context) == 'world'
     actions = [
         RegisterEventHandler(OnShutdown(on_shutdown=[
             OpaqueFunction(function=lambda _: temporary.cleanup() or [])
         ])),
+        SetEnvironmentVariable('GAZEBO_MODEL_PATH', model_path),
         SetEnvironmentVariable('GAZEBO_MODEL_DATABASE_URI', ''),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(str(gazebo / 'launch/gzserver.launch.py')),
@@ -111,7 +118,7 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('map', default_value='', description='Saved Nav2 map YAML in Office coordinates'),
         DeclareLaunchArgument('map_repo', default_value='rmf_demos',
-                              description='Path to the Open-RMF rmf_demos checkout'),
+                              description='Legacy argument kept for compatibility; the office world is self-contained'),
         DeclareLaunchArgument('localization', default_value='world', choices=['world', 'amcl'],
                               description='Use Gazebo world odometry or laser AMCL for navigation'),
         DeclareLaunchArgument('auto_shutdown', default_value='false'),

@@ -1,4 +1,4 @@
-# Open-RMF Office 三车巡检与电量调度
+# 多工位办公室三车巡检与电量调度
 
 本仓库有两个独立的 Git 分支。`two-robot-baseline` 保留原双车答辩版，`three-robot-battery` 是三车实验版。仓库上级目录中的双车工程仍可用原脚本启动。
 
@@ -17,7 +17,7 @@ ros2 launch dual_inspection demo.launch.py
 
 也可运行 `./run_gazebo.sh --desktop` 打开独立的「ROS 2 三车调度」终端，或运行 `./run_gazebo.sh --demo` 在当前终端只显示调度和启动错误。两个脚本入口都调用同一个 `demo.launch.py`，并额外保存完整启动日志。
 
-依赖 Ubuntu 22.04、ROS 2 Humble、Gazebo Classic、Nav2、RViz 和 `python3-pil`。Office 地图来自 [Open-RMF rmf_demos](https://github.com/open-rmf/rmf_demos/tree/main/rmf_demos_maps/maps/office)。运行脚本会查找本目录或上级目录里的 `rmf_demos`，直接执行 launch 时默认读取当前目录的 `rmf_demos`，也可以显式指定 `map_repo:=/path/to/rmf_demos`。Office 的 Gazebo Classic 转换裁掉西侧会议室和西北储物区，用实体墙封住与巡检区域相连的入口及最外侧的大门。中部工位和隔断合为一个连续矩形障碍。周边保留 9 个合并后的家具障碍块，门洞和车辆出入口留有通行空间。Gazebo 激光与 Nav2 地图使用同一障碍布局。
+依赖 Ubuntu 22.04、ROS 2 Humble、Gazebo Classic、Nav2、RViz 和 `python3-pil`。仿真世界为自带的开放工位办公室场景：西侧包含玻璃会议室、茶水间和储物区，中部与东侧布置成排工位、前台、书架、文件柜和绿植，使用环境中的 Gazebo 家具模型生成（`bookshelf`、`cabinet`、`cafe_table` 已随包内置）。Gazebo 世界与 Nav2 栅格地图由同一套墙体、家具和通道布局生成，中部的黄色主通道与南侧蓝色绕行通道相连；轨道巡检点 W1-W4、E1-E5 以及三车停靠/充电点均按新办公室坐标布置。旧的 `map_repo` 参数仅为兼容保留，不再读取 `rmf_demos`。
 
 ## 键盘遥控建图
 
@@ -52,7 +52,7 @@ ros2 run nav2_map_server map_saver_cli -f "$PWD/maps/office_slam" --fmt pgm \
 ros2 launch dual_inspection demo.launch.py map:="$PWD/maps/office_slam.yaml"
 ```
 
-如果建图时设置了 `ROS_DOMAIN_ID` 或 `ROS_LOCALHOST_ONLY`，遥控和保存终端需使用相同值。巡检点沿用 Office 坐标，所以建图后应先核对 SLAM 地图与 Gazebo 坐标是否对齐，并确认两条通道的覆盖情况。
+如果建图时设置了 `ROS_DOMAIN_ID` 或 `ROS_LOCALHOST_ONLY`，遥控和保存终端需使用相同值。仓库 `maps/office_slam.yaml` 已按新办公室场景生成并随分支保存；现场手工建图时请核对 SLAM 地图与 Gazebo 坐标一致，并确认主通道和南侧绕行通道都被覆盖。
 
 ## 演示流程
 
