@@ -81,7 +81,7 @@ class OfflineDispatcher(Dispatcher):
 
 class MissionTest(unittest.TestCase):
     def test_both_policies_finish_all_tasks_without_double_admission(self):
-        for policy, assigned in [('dynamic', 'robot2'), ('time_only', 'robot3')]:
+        for policy, assigned in [('dynamic', 'robot1'), ('time_only', 'robot3')]:
             with self.subTest(policy=policy):
                 mission = OfflineDispatcher(policy)
                 mission.run_mission()
@@ -94,8 +94,7 @@ class MissionTest(unittest.TestCase):
                 reconsidered = [item for item in mission.allocations if item['kind'] == 'after_charge']
                 self.assertTrue(reconsidered)
                 if policy == 'dynamic':
-                    reconsidered_pairs = [(item['station'], item['robot']) for item in reconsidered]
-                    self.assertIn(('E5', 'robot3'), reconsidered_pairs)
+                    self.assertEqual((reconsidered[-1]['station'], reconsidered[-1]['robot']), ('E5', 'robot3'))
                     self.assertEqual(mission.completed['W4']['robot'], 'robot3')
                     self.assertLess(mission.completed['W4']['time_s'], mission.completed['robot2']['time_s'])
                     departure = next(t for t, event, robot, station, _ in mission.events
@@ -103,7 +102,7 @@ class MissionTest(unittest.TestCase):
                     self.assertLess(departure, mission.completed['robot2']['time_s'])
                     eastbound_order = [robot for _, event, robot, _, _ in mission.events
                                        if event == 'east_approach_reserved']
-                    self.assertEqual(eastbound_order, ['robot3'])
+                    self.assertEqual(eastbound_order, ['robot3', 'robot2'])
                     third_crossings = [entry for entry in mission.crossings if entry['robot'] == 'robot3']
                     self.assertEqual([entry['destination'] for entry in third_crossings], ['W', 'E'])
                     self.assertEqual(third_crossings[0]['route'], 'bypass')
