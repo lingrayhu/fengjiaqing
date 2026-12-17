@@ -1,3 +1,4 @@
+from glob import glob
 from setuptools import setup
 
 setup(
@@ -13,6 +14,26 @@ setup(
             'launch/mapping.launch.py',
             'launch/course.launch.py',
         ]),
+        ('share/dual_inspection/models/gazebo_office/office_props',
+         glob('models/gazebo_office/office_props/*.*')),
+        ('share/dual_inspection/models/gazebo_office/office_props/meshes',
+         glob('models/gazebo_office/office_props/meshes/*.dae')),
+        ('share/dual_inspection/models/gazebo_office/office_props/materials/scripts',
+         glob('models/gazebo_office/office_props/materials/scripts/*')),
+        ('share/dual_inspection/models/gazebo_office/office_props/materials/textures',
+         glob('models/gazebo_office/office_props/materials/textures/*')),
+        ('share/dual_inspection/models/gazebo_office/office_props/meshes/table',
+         glob('models/gazebo_office/office_props/meshes/table/*')),
+        ('share/dual_inspection/models/gazebo_office/office_props/meshes/chair',
+         glob('models/gazebo_office/office_props/meshes/chair/*')),
+        ('share/dual_inspection/models/gazebo_office/office_props/meshes/tea_table',
+         glob('models/gazebo_office/office_props/meshes/tea_table/*')),
+        ('share/dual_inspection/models/gazebo_office/office_props/meshes/bookshelft',
+         glob('models/gazebo_office/office_props/meshes/bookshelft/*')),
+        ('share/dual_inspection/models/gazebo_office/office_props/meshes/cupboard',
+         glob('models/gazebo_office/office_props/meshes/cupboard/*')),
+        ('share/dual_inspection/models/gazebo_office/office_props/meshes/sofa',
+         glob('models/gazebo_office/office_props/meshes/sofa/*')),
     ],
     install_requires=['setuptools'],
     zip_safe=True,

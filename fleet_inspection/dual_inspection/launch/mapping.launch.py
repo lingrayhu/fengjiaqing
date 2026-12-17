@@ -1,5 +1,6 @@
 """Run SLAM Toolbox with either keyboard control or autonomous exploration."""
 
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -32,11 +33,17 @@ def setup(context):
     make_robot(directory, 'robot1', '0.13 0.63 0.97 1', namespaced_tf=autonomous)
     make_rviz(directory, mapping=True, exploring=autonomous)
     gazebo = Path(get_package_share_directory('gazebo_ros'))
+    model_path = os.pathsep.join(filter(None, (
+        str(Path(get_package_share_directory('dual_inspection')) / 'models' / 'gazebo_office'),
+        str(Path.home() / '.gazebo' / 'models'),
+        os.environ.get('GAZEBO_MODEL_PATH'),
+    )))
     x, y, yaw = HOMES['robot1']
     actions = [
         RegisterEventHandler(OnShutdown(on_shutdown=[
             OpaqueFunction(function=lambda _: temporary.cleanup() or [])
         ])),
+        SetEnvironmentVariable('GAZEBO_MODEL_PATH', model_path),
         SetEnvironmentVariable('GAZEBO_MODEL_DATABASE_URI', ''),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(str(gazebo / 'launch/gzserver.launch.py')),

@@ -120,13 +120,118 @@ def inside_corridor(position):
     return west_x + 0.25 < position[0] < east_x - 0.25 and abs(position[1] - y) < 0.45
 
 
-def box(world, name, x, y, z, size, color, yaw=0.0, collision=True):
+def box(world, name, x, y, z, size, color, yaw=0.0, collision=True, visual=True, extra=''):
     geometry = f'<geometry><box><size>{" ".join(map(str, size))}</size></box></geometry>'
     collider = f'<collision name="collision">{geometry}</collision>' if collision else ''
+    body = f'<visual name="visual">{geometry}{_material(color)}</visual>' if visual else ''
     world.append(ET.fromstring(f'''<model name="{name}"><static>true</static>
-      <pose>{x} {y} {z} 0 0 {yaw}</pose><link name="body">{collider}
-      <visual name="visual">{geometry}<material><ambient>{color}</ambient>
-      <diffuse>{color}</diffuse></material></visual></link></model>'''))
+      <pose>{x} {y} {z} 0 0 {yaw}</pose><link name="body">{collider}{body}{extra}</link></model>'''))
+
+
+def _material(color):
+    return f'<material><ambient>{color}</ambient><diffuse>{color}</diffuse></material>'
+
+
+def _box_part(name, pose, size, color, collision=False):
+    x, y, z, roll, pitch, yaw = pose
+    geometry = f'<geometry><box><size>{" ".join(map(str, size))}</size></box></geometry>'
+    xml = (f'<visual name="v_{name}"><pose>{x} {y} {z} {roll} {pitch} {yaw}</pose>'
+           f'{geometry}{_material(color)}</visual>')
+    if collision:
+        xml += (f'<collision name="c_{name}"><pose>{x} {y} {z} {roll} {pitch} {yaw}</pose>'
+                f'{geometry}</collision>')
+    return xml
+
+
+def _cylinder_part(name, pose, radius, length, color, collision=False):
+    x, y, z, roll, pitch, yaw = pose
+    geometry = (f'<geometry><cylinder><radius>{radius}</radius>'
+                f'<length>{length}</length></cylinder></geometry>')
+    xml = (f'<visual name="v_{name}"><pose>{x} {y} {z} {roll} {pitch} {yaw}</pose>'
+           f'{geometry}{_material(color)}</visual>')
+    if collision:
+        xml += (f'<collision name="c_{name}"><pose>{x} {y} {z} {roll} {pitch} {yaw}</pose>'
+                f'{geometry}</collision>')
+    return xml
+
+
+def _sphere_part(name, pose, radius, color, collision=False):
+    x, y, z, roll, pitch, yaw = pose
+    geometry = f'<geometry><sphere><radius>{radius}</radius></sphere></geometry>'
+    xml = (f'<visual name="v_{name}"><pose>{x} {y} {z} {roll} {pitch} {yaw}</pose>'
+           f'{geometry}{_material(color)}</visual>')
+    if collision:
+        xml += (f'<collision name="c_{name}"><pose>{x} {y} {z} {roll} {pitch} {yaw}</pose>'
+                f'{geometry}</collision>')
+    return xml
+
+
+def _mesh_part(name, mesh_file, x, y, z, center_xy, yaw=0.0, scale=(1.0, 1.0, 1.0)):
+    """Place a textured Collada mesh with its raw XY center at local (x, y)."""
+    cx, cy = center_xy
+    sx, sy, sz = scale
+    cos_y, sin_y = math.cos(yaw), math.sin(yaw)
+    rx = cx * sx * cos_y - cy * sy * sin_y
+    ry = cx * sx * sin_y + cy * sy * cos_y
+    tx, ty = x - rx, y - ry
+    return (f'<visual name="v_{name}"><pose>{tx} {ty} {z} 0 0 {yaw}</pose>'
+            f'<geometry><mesh><uri>model://office_props/meshes/{mesh_file}</uri>'
+            f'<scale>{sx} {sy} {sz}</scale></mesh></geometry></visual>')
+
+
+def _model(world, name, x, y, yaw, body):
+    world.append(ET.fromstring(f'''<model name="{name}"><static>true</static>
+      <pose>{x} {y} 0 0 0 {yaw}</pose><link name="body">{body}</link></model>'''))
+
+
+def _monitor(prefix, x, y, top_z, width, yaw=0.0):
+    """Detailed monitor standing on a desk whose top surface is at top_z."""
+    return ''.join([
+        _box_part(f'{prefix}_base', (x, y, top_z + 0.008, 0, 0, yaw),
+                  (width * 0.44, 0.16, 0.016), '0.16 0.17 0.19 1'),
+        _cylinder_part(f'{prefix}_neck', (x, y - 0.04, top_z + 0.09, 0, 0, 0),
+                       0.020, 0.16, METAL),
+        _box_part(f'{prefix}_frame', (x, y - 0.06, top_z + 0.27, 0.22, 0, yaw),
+                  (width, 0.035, 0.34), '0.075 0.082 0.10 1'),
+        _box_part(f'{prefix}_screen', (x, y - 0.038, top_z + 0.27, 0.22, 0, yaw),
+                  (width - 0.055, 0.012, 0.285), '0.14 0.33 0.46 1'),
+        _box_part(f'{prefix}_window', (x - width * 0.16, y - 0.030, top_z + 0.29, 0.22, 0, yaw),
+                  (width * 0.42, 0.008, 0.17), '0.72 0.82 0.88 1'),
+        _box_part(f'{prefix}_bar', (x + width * 0.24, y - 0.030, top_z + 0.21, 0.22, 0, yaw),
+                  (width * 0.26, 0.008, 0.055), '0.24 0.56 0.68 1'),
+        _box_part(f'{prefix}_led', (x, y - 0.042, top_z + 0.105, 0.22, 0, yaw),
+                  (0.025, 0.008, 0.012), '0.30 0.82 0.95 1'),
+    ])
+
+
+def _keyboard(prefix, x, y, top_z, width=0.42):
+    parts = [_box_part(f'{prefix}_base', (x, y, top_z + 0.008, 0, 0, 0),
+                       (width, 0.155, 0.016), '0.15 0.16 0.18 1')]
+    for row in range(3):
+        for col in range(9):
+            key_x = x - width * 0.40 + col * width * 0.10
+            key_y = y - 0.045 + row * 0.032
+            shade = '0.26 0.29 0.32 1' if (row + col) % 4 == 0 else '0.065 0.075 0.095 1'
+            parts.append(_box_part(f'{prefix}_key_{row}_{col}', (key_x, key_y, top_z + 0.019, 0, 0, 0),
+                                   (width * 0.065, 0.024, 0.010), shade))
+    parts.append(_box_part(f'{prefix}_space', (x + width * 0.02, y - 0.062, top_z + 0.019, 0, 0, 0),
+                           (width * 0.40, 0.021, 0.010), '0.065 0.075 0.095 1'))
+    return ''.join(parts)
+
+
+def _wall_details(length):
+    """Baseboard, top trim and panel seams for a wall model at z = 0.47."""
+    parts = [
+        _box_part('baseboard', (0, 0, -0.42, 0, 0, 0), (length, 0.145, 0.10), '0.36 0.38 0.38 1'),
+        _box_part('top_trim', (0, 0, 0.4525, 0, 0, 0), (length, 0.135, 0.035), '0.70 0.73 0.71 1'),
+        _box_part('lower_band', (0, 0, -0.20, 0, 0, 0), (length, 0.123, 0.34), '0.69 0.73 0.72 1'),
+    ]
+    count = max(1, int(round(length / 0.95)))
+    for i in range(1, count):
+        x = -length / 2 + i * length / count
+        parts.append(_box_part(f'seam_{i}', (x, 0, 0.10, 0, 0, 0),
+                               (0.012, 0.123, 0.58), '0.66 0.69 0.68 1'))
+    return ''.join(parts)
 
 
 def rectangle(x, y, width, depth, yaw):
@@ -136,6 +241,160 @@ def rectangle(x, y, width, depth, yaw):
         for u, v in [(-width/2, -depth/2), (width/2, -depth/2),
                      (width/2, depth/2), (-width/2, depth/2)]
     ]
+
+
+METAL = '0.24 0.27 0.30 1'
+BLACK = '0.06 0.07 0.09 1'
+WHITE = '0.92 0.93 0.94 1'
+FABRIC_BLUE = '0.17 0.30 0.46 1'
+FABRIC_GREY = '0.34 0.37 0.41 1'
+FABRIC_GREEN = '0.20 0.42 0.35 1'
+
+
+def _desk_parts(variant=0):
+    fabric = (FABRIC_BLUE, FABRIC_GREY, FABRIC_GREEN)[variant % 3]
+    parts = [
+        _mesh_part('desk', 'table.dae', 0.0, 0.0, 0.0, center_xy=(0.25, 0.6), yaw=math.pi / 2),
+        _box_part('divider', (0, -0.27, 0.94, 0, 0, 0), (1.16, 0.035, 0.28), '0.40 0.45 0.50 1'),
+        _box_part('divider_trim', (0, -0.27, 0.805, 0, 0, 0), (1.18, 0.045, 0.025), METAL),
+        _box_part('pc_tower', (0.45, 0.02, 0.31, 0, 0, 0), (0.18, 0.40, 0.58), '0.11 0.12 0.14 1'),
+        _box_part('pc_front', (0.45, 0.225, 0.31, 0, 0, 0), (0.15, 0.02, 0.52), '0.18 0.19 0.21 1'),
+        _box_part('pc_led', (0.42, 0.238, 0.52, 0, 0, 0), (0.025, 0.012, 0.025), '0.25 0.78 0.92 1'),
+    ]
+    if variant % 3 == 1:
+        parts.append(_monitor('monitor_0', -0.27, -0.12, 0.775, 0.44))
+        parts.append(_monitor('monitor_1', 0.27, -0.12, 0.775, 0.44))
+    else:
+        parts.append(_monitor('monitor_0', 0.0, -0.12, 0.775, 0.56))
+    parts.append(_keyboard('kb', 0.02, 0.06, 0.775, 0.40))
+    parts.append(_box_part('mouse_base', (0.30, 0.05, 0.783, 0, 0, 0),
+                           (0.055, 0.095, 0.018), '0.15 0.16 0.18 1'))
+    parts.append(_sphere_part('mouse_top', (0.30, 0.05, 0.799, 0, 0, 0),
+                              0.034, '0.20 0.22 0.25 1'))
+    parts.append(_box_part('notebook', (-0.43, 0.06, 0.783, 0, 0, 0.12),
+                           (0.18, 0.25, 0.016), WHITE))
+    parts.append(_box_part('notebook_cover', (-0.43, 0.06, 0.793, 0, 0, 0.12),
+                           (0.18, 0.25, 0.004), '0.30 0.42 0.55 1'))
+    parts.append(_cylinder_part('mug', (0.44, -0.10, 0.825, 0, 0, 0),
+                                0.042, 0.10, '0.88 0.87 0.82 1'))
+    parts.append(_box_part('sticky_yellow', (-0.50, -0.14, 0.783, 0, 0, 0.10),
+                           (0.075, 0.075, 0.006), '0.95 0.84 0.28 1'))
+    parts.append(_box_part('sticky_pink', (-0.50, -0.05, 0.783, 0, 0, -0.06),
+                           (0.075, 0.075, 0.006), '0.93 0.52 0.62 1'))
+    if variant % 2 == 0:
+        parts.append(_cylinder_part('lamp_base', (0.48, -0.16, 0.788, 0, 0, 0),
+                                    0.07, 0.025, '0.18 0.19 0.21 1'))
+        parts.append(_cylinder_part('lamp_arm', (0.48, -0.16, 0.97, 0.15, 0.25, 0),
+                                    0.013, 0.36, METAL))
+        parts.append(_cylinder_part('lamp_shade', (0.40, -0.08, 1.14, 0.5, 0.4, 0),
+                                    0.08, 0.09, '0.24 0.26 0.29 1'))
+        parts.append(_sphere_part('lamp_bulb', (0.40, -0.08, 1.10, 0, 0, 0),
+                                  0.034, '0.98 0.92 0.70 1'))
+    parts.append(_mesh_part('chair_mesh', 'chair.dae', 0.0, 0.86, 0.0,
+                            center_xy=(0.24, 0.225), yaw=-math.pi / 2))
+    parts.append(_box_part('chair_cushion', (0.0, 0.86, 0.505, 0, 0, -math.pi / 2),
+                           (0.39, 0.37, 0.045), fabric))
+    return parts
+
+
+def _central_workstations(world):
+    left, bottom, right, top = WORKSTATION_BOUNDS
+    cx, cy = (left + right) / 2, (bottom + top) / 2
+    pitch = 1.32
+    for row, (dy, yaw) in enumerate(((0.31, 0.0), (-0.31, math.pi))):
+        for col in range(7):
+            x = cx - 3 * pitch + col * pitch
+            y = cy + dy
+            _model(world, f'workstation_{row}_{col}', x, y, yaw,
+                   ''.join(_desk_parts(row * 7 + col)))
+
+
+def _item_parts(family, variant=0):
+    """Detailed visuals fitted inside a furniture item's original footprint."""
+    if family == 'OfficeChair':
+        return ''.join([
+            _mesh_part('chair', 'chair.dae', 0.0, 0.0, 0.0, center_xy=(0.24, 0.225),
+                       yaw=math.pi / 2, scale=(0.37 / 0.48, 0.38 / 0.45, 0.95)),
+            _box_part('cushion', (0.0, 0.0, 0.45, 0, 0, 0), (0.33, 0.33, 0.045), FABRIC_GREY),
+        ])
+    if family == 'AdjTable':
+        w, d = FURNITURE_FOOTPRINTS['AdjTable']
+        top = 0.78 * 0.96
+        return ''.join([
+            _mesh_part('desk', 'table.dae', 0.0, 0.0, 0.0, center_xy=(0.25, 0.6),
+                       scale=(w / 0.5, d / 1.2, 0.96)),
+            _monitor('monitor', 0.0, -d * 0.22, top - 0.005, min(0.42, w * 0.85)),
+            _keyboard('kb', 0.0, d * 0.10, top - 0.005, min(0.34, w * 0.72)),
+            _cylinder_part('mug', (w * 0.30, -d * 0.30, top + 0.05, 0, 0, 0),
+                           0.038, 0.095, '0.88 0.87 0.82 1'),
+            _box_part('papers', (-w * 0.28, d * 0.24, top + 0.006, 0, 0, 0.15),
+                      (0.16, 0.21, 0.012), WHITE),
+        ])
+    if family in ('SmallCubicle', 'BigCubicle'):
+        w, d = FURNITURE_FOOTPRINTS[family]
+        top = 0.78 * 0.95
+        return ''.join([
+            _mesh_part('desk', 'table.dae', 0.0, 0.0, 0.0, center_xy=(0.25, 0.6),
+                       scale=(w / 0.5, d / 1.2, 0.95)),
+            _box_part('divider', (0, -d / 2 + 0.02, 0.93, 0, 0, 0),
+                      (w * 0.94, 0.035, 0.30), '0.40 0.45 0.50 1'),
+            _box_part('divider_trim', (0, -d / 2 + 0.02, 0.775, 0, 0, 0),
+                      (w * 0.96, 0.045, 0.025), METAL),
+            _monitor('monitor', 0.0, -d * 0.20, top - 0.005, min(0.46, w * 0.78)),
+            _keyboard('kb', 0.0, d * 0.08, top - 0.005, min(0.36, w * 0.64)),
+            _box_part('pc_tower', (w * 0.32, d * 0.05, 0.30, 0, 0, 0),
+                      (0.16, 0.36, 0.56), '0.11 0.12 0.14 1'),
+            _box_part('pc_front', (w * 0.32, d * 0.05 + 0.185, 0.30, 0, 0, 0),
+                      (0.13, 0.018, 0.50), '0.18 0.19 0.21 1'),
+        ])
+    if family == 'Cabinet':
+        w, d = FURNITURE_FOOTPRINTS['Cabinet']
+        return ''.join([
+            _mesh_part('cabinet', 'cupboard.dae', 0.0, 0.0, 0.0, center_xy=(0.175, 0.252),
+                       scale=(w / 0.35, d / 0.5, 2.0)),
+            _box_part('top_box', (-w * 0.18, 0.0, 1.035, 0, 0, 0),
+                      (0.16, 0.20, 0.06), '0.78 0.80 0.78 1'),
+        ])
+    if family == 'Drawer':
+        w, d = FURNITURE_FOOTPRINTS['Drawer']
+        return ''.join([
+            _mesh_part('drawer', 'cupboard.dae', 0.0, 0.0, 0.0, center_xy=(0.175, 0.252),
+                       scale=(w / 0.35, d / 0.5, 1.35)),
+            _box_part('tray', (0.0, 0.0, 0.695, 0, 0, 0), (0.24, 0.30, 0.03), '0.30 0.33 0.36 1'),
+            _box_part('papers', (0.02, 0.02, 0.722, 0, 0, 0.10), (0.20, 0.26, 0.025), WHITE),
+        ])
+    if family == 'SquareShelf':
+        w, d = FURNITURE_FOOTPRINTS['SquareShelf']
+        return ''.join([
+            _mesh_part('shelf', 'bookshelft.dae', 0.0, 0.0, 0.0, center_xy=(0.205, 0.0),
+                       yaw=-math.pi / 2, scale=(d / 0.41, w / 1.2, 0.85)),
+        ])
+    if family == 'ConfTable':
+        w, d = FURNITURE_FOOTPRINTS['ConfTable']
+        top = 0.78 * 0.96
+        return ''.join([
+            _mesh_part('table', 'table.dae', 0.0, 0.0, 0.0, center_xy=(0.25, 0.6),
+                       yaw=math.pi / 2, scale=(d / 0.5, w / 1.2, 0.96)),
+            _box_part('phone', (0.0, 0.0, top + 0.025, 0, 0, 0), (0.24, 0.20, 0.045), '0.12 0.13 0.15 1'),
+            _box_part('papers', (-w * 0.26, -d * 0.12, top + 0.008, 0, 0, 0.12), (0.26, 0.19, 0.012), WHITE),
+        ])
+    if family == 'CoffeeTable':
+        w, d = FURNITURE_FOOTPRINTS['CoffeeTable']
+        return ''.join([
+            _mesh_part('tea_table', 'tea_table.dae', 0.0, 0.0, 0.0, center_xy=(0.35, 0.703),
+                       scale=(w / 0.7, d / 1.4, 0.9)),
+        ])
+    if family == 'Fridge':
+        w, d = FURNITURE_FOOTPRINTS['Fridge']
+        return ''.join([
+            _box_part('fridge_body', (0, 0, 0.875, 0, 0, 0), (w * 0.94, d * 0.92, 1.75), '0.72 0.74 0.76 1'),
+            _box_part('fridge_lower', (0, d * 0.47, 0.36, 0, 0, 0), (w * 0.88, 0.03, 0.62), '0.80 0.82 0.84 1'),
+            _box_part('fridge_upper', (0, d * 0.47, 1.16, 0, 0, 0), (w * 0.88, 0.03, 0.96), '0.80 0.82 0.84 1'),
+            _box_part('handle_upper', (-w * 0.36, d * 0.50, 1.10, 0, 0, 0), (0.03, 0.04, 0.50), METAL),
+            _box_part('handle_lower', (-w * 0.36, d * 0.50, 0.46, 0, 0, 0), (0.03, 0.04, 0.34), METAL),
+        ])
+    return _box_part('body', (0, 0, FURNITURE_HEIGHT / 2, 0, 0, 0),
+                     (0.5, 0.5, FURNITURE_HEIGHT), '0.48 0.55 0.59 1')
 
 
 def make_world(directory, repository):
@@ -200,7 +459,7 @@ def make_world(directory, repository):
         yaw = math.atan2(y1 - y0, x1 - x0)
         length = math.hypot(x1 - x0, y1 - y0) + 0.10
         box(world, name, x, y, 0.47, (length, 0.12, 0.94),
-            '0.79 0.82 0.79 1', yaw)
+            '0.84 0.86 0.84 1', yaw, extra=_wall_details(length))
         paint(rectangle(x, y, length, 0.12, yaw), 0)
 
     left, bottom, right, top = WORKSTATION_BOUNDS
@@ -208,10 +467,12 @@ def make_world(directory, repository):
     workstation_size = (right - left, top - bottom, FURNITURE_HEIGHT)
     furniture_color = '0.48 0.55 0.59 1'
     box(world, 'central_workstation_block', workstation_x, workstation_y,
-        FURNITURE_HEIGHT / 2, workstation_size, furniture_color)
+        FURNITURE_HEIGHT / 2, workstation_size, furniture_color, visual=False)
+    _central_workstations(world)
     paint(rectangle(workstation_x, workstation_y, *workstation_size[:2], 0.0), 0)
 
     footprints = {}
+    item_poses = {}
     for index, item in enumerate(level['models']):
         family = next((name for name in FURNITURE_FOOTPRINTS if name in item['model_name']), None)
         if family is None or not item['static']:
@@ -219,6 +480,7 @@ def make_world(directory, repository):
         x, y = item['x'] * scale, -item['y'] * scale
         if not (left <= x <= right and bottom <= y <= top):
             footprints[index] = rectangle(x, y, *FURNITURE_FOOTPRINTS[family], item['yaw'])
+            item_poses[index] = (x, y, item['yaw'], family)
 
     grouped = [index for indices, _ in PERIMETER_GROUPS.values() for index in indices]
     if sorted(grouped) != sorted(footprints):
@@ -237,7 +499,11 @@ def make_world(directory, repository):
         x, y = x + offset_x, y + offset_y
         width, depth = max(u) - min(u), max(v) - min(v)
         box(world, name, x, y, FURNITURE_HEIGHT / 2,
-            (width, depth, FURNITURE_HEIGHT), furniture_color, yaw)
+            (width, depth, FURNITURE_HEIGHT), furniture_color, yaw, visual=False)
+        for index in indices:
+            item_x, item_y, item_yaw, family = item_poses[index]
+            _model(world, f'{name}_{index}', item_x, item_y, item_yaw,
+                   _item_parts(family, index))
         paint(rectangle(x, y, width, depth, yaw), 0)
 
     for route, ((x0, y), (x1, _)) in ROUTES.items():
