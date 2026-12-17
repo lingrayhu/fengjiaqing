@@ -13,6 +13,7 @@ from lifecycle_msgs.srv import GetState
 from nav_msgs.msg import OccupancyGrid, Odometry
 from nav_msgs.msg import Path as PathMessage
 from nav2_msgs.action import FollowPath, NavigateToPose
+from nav2_msgs.msg import SpeedLimit
 import rclpy
 from rclpy.action import ActionClient
 from rclpy.clock import Clock, ClockType
@@ -28,6 +29,7 @@ from visualization_msgs.msg import MarkerArray
 from dual_inspection.energy import (
     Battery, CHARGE_PER_SECOND, DESIGN_SPEED, RESERVE_PERCENT, TARGET_PERCENT, choose_candidate,
 )
+from dual_inspection.formation import Formation
 from dual_inspection.office import (
     BAYS, EAST_RETURN_CLEARANCE, HOMES, HOME_SIDES, STATIONS,
     crossing_segment, inside_corridor,
@@ -58,6 +60,14 @@ EVENT_TITLES = {
     'returned_home': '已归位',
     'mission_complete': '任务结束，三车归位',
     'mission_stopped': '任务中止',
+    'formation_charging': '编队前补能',
+    'formation_charge_complete': '编队补能完成',
+    'formation_assembly_goal': '驶向编队集合点',
+    'formation_assembly_arrival': '到达集合槽位',
+    'formation_assembled': '纵列集合完成',
+    'formation_stage': '切换编队阶段',
+    'formation_stage_complete': '三车队形确认',
+    'formation_complete': '编队任务完成',
 }
 ROUTE_TITLES = {'corridor': '主通道', 'bypass': '南侧通道'}
 CANDIDATE_REASONS = {'energy': '返航余量不足', 'route_assigned': '已有首轮路线', 'charging': '充电中'}
@@ -120,6 +130,11 @@ class Dispatcher(Node):
         self.auto_shutdown = self.declare_parameter('auto_shutdown', False).value
         self.shutdown_delay = self.declare_parameter('shutdown_delay', 5.0).value
         self.shutdown_complete = Future()
+        self.formation_enabled = self.declare_parameter('formation', False).value
+        self.formation_map = self.declare_parameter('formation_map', '').value
+        self.formation = None
+        self.inspection_ended_at = None
+        self.active_goals = {}
         self.policy = self.declare_parameter('policy', 'dynamic').value
         self.auto_inject = self.declare_parameter('auto_inject', True).value
         self.inject_delay = self.declare_parameter('inject_delay', 0.0).value
@@ -134,6 +149,7 @@ class Dispatcher(Node):
         self.next_assignment_at = None
         self.allocations = []
         self.battery_pubs = {}
+        self.speed_limits = {}
         self.battery_tick_at = None
         self.last_charge_event = None
         self.navigation = {}
@@ -168,6 +184,8 @@ class Dispatcher(Node):
         for robot in self.robots:
             prefix = '/' + robot.name
             self.battery_pubs[robot.name] = self.create_publisher(BatteryState, prefix + '/battery_state', 10)
+            if self.formation_enabled:
+                self.speed_limits[robot.name] = self.create_publisher(SpeedLimit, prefix + '/speed_limit', 10)
             self.navigation[robot.name] = ActionClient(self, NavigateToPose, prefix + '/navigate_to_pose')
             self.follow[robot.name] = ActionClient(self, FollowPath, prefix + '/follow_path')
             self.lifecycle[robot.name] = self.create_client(GetState, prefix + '/bt_navigator/get_state')
@@ -398,11 +416,16 @@ class Dispatcher(Node):
                 if not handle.accepted:
                     self.fail(robot, phase, 'goal rejected')
                     return
+                if self.stopped:
+                    handle.cancel_goal_async()
+                    return
+                self.active_goals[robot.name] = handle
                 handle.get_result_async().add_done_callback(complete)
             except Exception as error:
                 self.fail(robot, phase, str(error))
 
         def complete(result_future):
+            self.active_goals.pop(robot.name, None)
             robot.distance_remaining = None
             try:
                 status = result_future.result().status
@@ -422,20 +445,30 @@ class Dispatcher(Node):
         self.send(robot, self.navigation[robot.name], goal, phase, after)
 
     def follow_segment(self, robot, start, end, after):
-        angle = math.atan2(end[1] - start[1], end[0] - start[0])
+        count = math.ceil(math.dist(start, end) / 0.10)
+        points = [(start[0] + (end[0] - start[0]) * index / count,
+                   start[1] + (end[1] - start[1]) * index / count)
+                  for index in range(count + 1)]
+        self.follow_route(robot, points, 'crossing_' + robot.route, after)
+
+    def formation_speed(self, robot_name, speed):
+        message = SpeedLimit(percentage=False, speed_limit=speed)
+        message.header.stamp = self.get_clock().now().to_msg()
+        self.speed_limits[robot_name].publish(message)
+
+    def follow_route(self, robot, points, phase, after, final_yaw=None):
         path = PathMessage()
         path.header.frame_id = 'map'
         path.header.stamp = self.get_clock().now().to_msg()
-        count = math.ceil(math.dist(start, end) / 0.10)
-        for index in range(count + 1):
-            x = start[0] + (end[0] - start[0]) * index / count
-            y = start[1] + (end[1] - start[1]) * index / count
+        for (x, y), (nx, ny) in zip(points, points[1:]):
+            angle = math.atan2(ny - y, nx - x)
             path.poses.append(self.pose(x, y, angle))
+        path.poses.append(self.pose(*points[-1], angle if final_yaw is None else final_yaw))
         goal = FollowPath.Goal()
         goal.path = path
         goal.controller_id = 'FollowPath'
         goal.goal_checker_id = 'general_goal_checker'
-        self.send(robot, self.follow[robot.name], goal, 'crossing_' + robot.route, after)
+        self.send(robot, self.follow[robot.name], goal, phase, after)
 
     def go_to_station(self, robot):
         self.navigate(robot, robot.task.pose, 'going_to_station', self.at_station)
@@ -462,7 +495,8 @@ class Dispatcher(Node):
         self.battery_tick_at = now
         for robot in self.robots:
             charging = robot.phase == 'charging'
-            robot.battery.step(dt, charging)
+            on_dock = robot.phase in ('formation_charging', 'formation_charged')
+            robot.battery.step(dt, charging or on_dock)
             if charging and robot.battery.percent >= TARGET_PERCENT:
                 robot.battery.charge_count += 1
                 self.charge_event(robot, 'charge_complete')
@@ -484,7 +518,8 @@ class Dispatcher(Node):
             msg.present = True
             msg.percentage = robot.battery.percent / 100.0
             msg.power_supply_status = (
-                BatteryState.POWER_SUPPLY_STATUS_CHARGING if robot.phase == 'charging'
+                BatteryState.POWER_SUPPLY_STATUS_CHARGING if robot.phase in ('charging', 'formation_charging')
+                else BatteryState.POWER_SUPPLY_STATUS_FULL if robot.phase == 'formation_charged'
                 else BatteryState.POWER_SUPPLY_STATUS_DISCHARGING
             )
             self.battery_pubs[robot.name].publish(msg)
@@ -613,6 +648,8 @@ class Dispatcher(Node):
     def fail(self, robot, phase, detail):
         if not self.stopped:
             self.stopped = True
+            for handle in self.active_goals.values():
+                handle.cancel_goal_async()
             station = robot.task.station if robot.task else ''
             self.event('mission_stopped', robot.name, station,
                        f'{phase}: {detail}; {self.pose_detail(robot)}')
@@ -629,11 +666,14 @@ class Dispatcher(Node):
                          'distance_m': round(r.battery.distance_m, 2)} for r in self.robots
             },
             'wait_seconds': {r.name: round(r.total_wait, 2) for r in self.robots},
-            'makespan_seconds': round(self.ended_at - self.started_at, 2),
+            'makespan_seconds': round((self.inspection_ended_at or self.ended_at) - self.started_at, 2),
+            'total_seconds': round(self.ended_at - self.started_at, 2),
             'priority_response_seconds': (
                 round(self.urgent_completed - self.urgent, 2) if self.urgent_completed is not None else None
             ),
         }
+        if self.formation:
+            summary['formation'] = self.formation.report()
         (self.output / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
         visited = sum(station in STATIONS for station in self.completed)
         returned = sum(name in self.completed for name in HOMES)
@@ -645,6 +685,11 @@ class Dispatcher(Node):
             self.get_logger().info(
                 f"    /{name}  最终电量 {battery['final_percent']:.1f}%  "
                 f"行驶 {battery['distance_m']:.2f} m  补能 {battery['charges']} 次"
+            )
+        if self.formation:
+            self.get_logger().info(
+                f"编队结果 | {len(summary['formation']['stages'])}/{summary['formation']['planned_stages']} 阶段 | "
+                f"{summary['formation']['seconds']:.1f} s | 全流程 {summary['total_seconds']:.1f} s"
             )
         if self.auto_shutdown:
             delay = max(0.1, self.shutdown_delay) if success else 0.1
@@ -663,6 +708,8 @@ class Dispatcher(Node):
             'elapsed_seconds': round(elapsed, 1), 'completed': sorted(self.completed),
             'priority': self.priority_decision, 'traffic_decision': self.traffic_decision,
             'allocations': self.allocations, 'planning': self.next_assignment_at is not None and self.started_at is None,
+            'formation_label': self.formation.label if self.formation else None,
+            'formation_targets': self.formation.targets if self.formation else {},
             'charge_event': self.last_charge_event,
             'priority_response_seconds': (
                 round(self.urgent_completed - self.urgent, 1) if self.urgent_completed is not None else None
@@ -714,6 +761,9 @@ class Dispatcher(Node):
             for robot in self.robots:
                 robot.phase = 'idle'
         self.update_batteries()
+        if self.formation:
+            self.formation.tick()
+            return
         corridor_count = sum(bool(r.position and inside_corridor(r.position)) for r in self.robots)
         if corridor_count >= 2 and not self.overlap_observed:
             self.overlap_observed = True
@@ -749,9 +799,21 @@ class Dispatcher(Node):
                     self.navigate(robot, BAYS[robot.side][robot.name], 'going_to_bay', self.ready_to_cross)
         self.choose_routes()
         if not any(r.task or r.queue for r in self.robots) and self.urgent:
-            self.finished = True
+            self.inspection_ended_at = self.now()
             self.event('mission_complete')
-            self.write_summary(not self.overlap_observed)
+            if self.formation_enabled and not self.overlap_observed:
+                try:
+                    self.formation = Formation(self)
+                except (OSError, ValueError) as error:
+                    self.fail(self.robots[0], 'formation_setup', str(error))
+            else:
+                self.finished = True
+                self.write_summary(not self.overlap_observed)
+
+    def finish_formation(self):
+        self.finished = True
+        self.event('formation_complete')
+        self.write_summary(True)
 
 
 def main():

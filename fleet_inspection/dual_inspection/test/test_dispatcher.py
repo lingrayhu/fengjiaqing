@@ -2,9 +2,11 @@
 
 import math
 import unittest
+from unittest.mock import Mock, patch
 
 from dual_inspection.dispatcher import Dispatcher, Task, initial_routes, make_fleet
 from dual_inspection.energy import Battery, RESERVE_PERCENT, TARGET_PERCENT, choose_candidate
+from dual_inspection.formation import Formation, LEADER, ORDER, RouteTrack, STAGES, stage_paths
 from dual_inspection.office import HOMES, STATIONS, crossing_segment
 
 
@@ -30,6 +32,10 @@ class OfflineDispatcher(Dispatcher):
         self.crossings = []
         self.stopped = False
         self.finished = False
+        self.formation_enabled = False
+        self.formation = None
+        self.formation_map = 'offline.yaml'
+        self.active_goals = {}
         self.overlap_observed = False
         self.events = []
         self.allocations = []
@@ -62,11 +68,19 @@ class OfflineDispatcher(Dispatcher):
         robot.phase = 'crossing_' + robot.route
         self.pending.append((self.now() + math.dist(start, end) / 0.55, robot, end, after))
 
+    def follow_route(self, robot, points, phase, after, final_yaw=None):
+        robot.phase = phase
+        self.pending.append((self.now() + math.dist(points[0], points[-1]) / 0.55, robot, points[-1], after))
+
+    def formation_speed(self, robot_name, speed):
+        pass
+
     def write_summary(self, success):
         self.success = success
 
     def run_mission(self):
-        while not self.finished and not self.stopped and self.now() < 280.0:
+        stop_at = 400.0 if self.formation_enabled else 280.0
+        while not self.finished and not self.stopped and self.now() < stop_at:
             for callback in list(self.pending):
                 due, robot, position, after = callback
                 if due <= self.now():
@@ -80,6 +94,52 @@ class OfflineDispatcher(Dispatcher):
 
 
 class MissionTest(unittest.TestCase):
+    def test_formation_starts_only_after_inspection_and_advances_with_all_robots(self):
+        mission = OfflineDispatcher()
+        mission.formation_enabled = True
+        with patch('dual_inspection.formation.AssemblyMap') as assembly:
+            assembly.return_value.plan.side_effect = lambda start, goal, _: [start, goal]
+            assembly.return_value.minimum_clearance.return_value = 0.50
+            mission.run_mission()
+        self.assertTrue(mission.success, mission.events)
+        ordered = [kind for _, kind, *_ in mission.events]
+        self.assertLess(ordered.index('mission_complete'), ordered.index('formation_assembled'))
+        report = mission.formation.report()
+        self.assertEqual([r['stage'] for r in report['stages']], [stage.name for stage in STAGES])
+        self.assertTrue(all(set(r['positions']) == set(ORDER) for r in report['stages']))
+        self.assertEqual(report['final_shape'], '横列')
+
+    def test_formation_slows_leader_and_speeds_up_lagging_follower_mid_stage(self):
+        mission = OfflineDispatcher()
+        mission.formation_speed = Mock()
+        with patch('dual_inspection.formation.AssemblyMap') as assembly:
+            assembly.return_value.minimum_clearance.return_value = 0.50
+            formation = Formation(mission)
+        formation.stage_index = 2
+        formation.tracks = {name: RouteTrack(path) for name, path in stage_paths(2).items()}
+        for name, track in formation.tracks.items():
+            track.index = len(track.points) // 2
+            formation.robots[name].position = track.at(0.35 if name == 'robot3' else 0.50)
+        formation.track_slots()
+        limits = dict(call.args for call in mission.formation_speed.call_args_list)
+        self.assertLess(limits[LEADER], STAGES[2].pace)
+        self.assertGreater(limits['robot3'], STAGES[2].pace)
+        self.assertGreater(formation.peak_tracking_error, 0.30)
+
+    def test_low_formation_battery_cancels_every_active_action(self):
+        mission = OfflineDispatcher()
+        with patch('dual_inspection.formation.AssemblyMap') as assembly:
+            assembly.return_value.minimum_clearance.return_value = 0.50
+            mission.formation = Formation(mission)
+        mission.formation.phase = 'moving'
+        mission.formation.robots[LEADER].battery.percent = 1.9
+        mission.active_goals = {name: Mock() for name in ORDER}
+        mission.formation.tick()
+        self.assertTrue(mission.stopped)
+        self.assertFalse(mission.success)
+        for handle in mission.active_goals.values():
+            handle.cancel_goal_async.assert_called_once()
+
     def test_both_policies_finish_all_tasks_without_double_admission(self):
         for policy, assigned in [('dynamic', 'robot1'), ('time_only', 'robot3')]:
             with self.subTest(policy=policy):

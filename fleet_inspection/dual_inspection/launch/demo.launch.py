@@ -21,6 +21,7 @@ def generate_launch_description():
         DeclareLaunchArgument('gui', default_value='true'),
         DeclareLaunchArgument('rviz', default_value='true'),
         DeclareLaunchArgument('auto_shutdown', default_value='true'),
+        DeclareLaunchArgument('formation', default_value='true'),
         DeclareLaunchArgument('start_delay', default_value='3.0'),
         DeclareLaunchArgument('assignment_interval', default_value='1.5'),
         DeclareLaunchArgument('e2_dwell', default_value='17.0'),

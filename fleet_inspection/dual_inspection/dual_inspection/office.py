@@ -9,7 +9,11 @@ import yaml
 
 
 OFFICE_SOURCE = Path('rmf_demos_maps/maps/office/office.building.yaml')
-MAP_CENTER = (12.7, -7.05)
+OFFICE_BOUNDS = (7.0, -12.08, 23.8, -1.80)
+MAP_CENTER = (
+    (OFFICE_BOUNDS[0] + OFFICE_BOUNDS[2]) / 2,
+    (OFFICE_BOUNDS[1] + OFFICE_BOUNDS[3]) / 2,
+)
 
 # These goals are based on the Office named waypoints and lane coordinates in metres.
 HOMES = {
@@ -89,14 +93,11 @@ PERIMETER_GROUPS = {
 }
 
 
-# Office L1 vertex indices for the unused rooms and exterior entrance.
-REMOVED_ROOM_WALLS = {
-    (26, 25), (26, 36), (25, 38), (28, 27), (27, 36), (36, 33),
-}
-WALL_CLOSURES = {
-    'meeting_room_seal': (35, 37),
-    'northwest_alcove_seal': (28, 32),
-    'main_entrance_seal': (31, 13),
+# Office L1 interior partitions. The exterior is built separately so its
+# former alcoves, angled edges and entrances do not survive inside the rectangle.
+INTERIOR_WALLS = {
+    (6, 7), (7, 12), (12, 11), (7, 8), (8, 9), (9, 10),
+    (15, 16), (16, 17), (18, 19), (70, 71), (71, 72),
 }
 OMITTED_FURNITURE = {
     'west_meeting_area', 'west_room_storage', 'west_middle_table',
@@ -105,7 +106,7 @@ OMITTED_FURNITURE = {
 }
 
 
-# Leave a visible gap between the east desk and the angled wall.
+# Offset the east desk to retain clearance within the original work area.
 EAST_WALL_OFFSETS = {'east_upper_desk': (-0.04, 0.0)}
 
 
@@ -153,7 +154,7 @@ def make_world(directory, repository):
     root = ET.fromstring(f'''<sdf version="1.6"><world name="open_rmf_office">
       <scene><ambient>0.65 0.65 0.65 1</ambient><background>0.10 0.15 0.21 1</background>
         <shadows>false</shadows></scene>
-      <gui><camera name="overview"><pose>{gx} {gy} 26.5 0 1.570796 0</pose>
+      <gui><camera name="overview"><pose>{gx} {gy} 27.0 0 1.570796 1.570796</pose>
         <view_controller>orbit</view_controller></camera></gui>
       <physics type="ode"><max_step_size>0.004</max_step_size>
         <real_time_update_rate>250</real_time_update_rate></physics>
@@ -177,24 +178,27 @@ def make_world(directory, repository):
         painter.polygon(pixels, fill=value)
         display_painter.polygon(pixels, fill=value)
 
-    for floor in level['floors']:
-        indices = floor['vertices']
-        if 26 in indices:
-            continue
-        if 27 in indices:
-            indices = [28, 32, *(index for index in indices if index not in (27, 36, 28))]
-        paint([vertices[index] for index in indices], 254)
+    west, south, east, north = OFFICE_BOUNDS
+    sw, se, ne, nw = (west, south), (east, south), (east, north), (west, north)
+    paint([sw, se, ne, nw], 254)
 
     walls = {
-        f'wall_{index}': (a, b) for index, (a, b, _) in enumerate(level['walls'])
-        if (a, b) not in REMOVED_ROOM_WALLS
+        f'wall_{index}': (vertices[a], vertices[b])
+        for index, (a, b, _) in enumerate(level['walls'])
+        if (a, b) in INTERIOR_WALLS
     }
-    walls.update(WALL_CLOSURES)
-    for name, (a, b) in walls.items():
-        (x0, y0), (x1, y1) = vertices[a], vertices[b]
+    walls.update({
+        'outer_south': (sw, se), 'outer_east': (se, ne),
+        'outer_north': (ne, nw), 'outer_west': (nw, sw),
+        # Connect the east-side partitions to the new envelope without
+        # introducing a passage around either end.
+        'east_partition_extension': (vertices[15], (east, vertices[15][1])),
+        'south_partition_extension': (vertices[19], (vertices[19][0], south)),
+    })
+    for name, ((x0, y0), (x1, y1)) in walls.items():
         x, y = (x0 + x1) / 2, (y0 + y1) / 2
         yaw = math.atan2(y1 - y0, x1 - x0)
-        length = math.dist(vertices[a], vertices[b]) + 0.10
+        length = math.hypot(x1 - x0, y1 - y0) + 0.10
         box(world, name, x, y, 0.47, (length, 0.12, 0.94),
             '0.79 0.82 0.79 1', yaw)
         paint(rectangle(x, y, length, 0.12, yaw), 0)

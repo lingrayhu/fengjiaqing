@@ -16,11 +16,6 @@ BLUE = (0.12, 0.63, 1.0)
 GREEN = (0.20, 0.82, 0.48)
 GOLD = (1.0, 0.75, 0.18)
 INK = (0.12, 0.17, 0.22)
-LASER_COLORS = {
-    'robot1': (1.0, 0.0, 0.0),
-    'robot2': (0.0, 0.35, 1.0),
-    'robot3': (1.0, 0.9, 0.0),
-}
 
 
 def marker(index, kind, x, y, z, rgb, alpha=1.0):
@@ -94,6 +89,15 @@ def make_markers(robots, status):
         caption.header.frame_id = arrow.header.frame_id
         caption.frame_locked = True
         markers.extend([arrow, caption, target_marker(90 + index, robot.task, color)])
+        target = status.get('formation_targets', {}).get(robot.name)
+        if target:
+            target_ring = marker(110 + index, Marker.CYLINDER, *target,
+                                 0.07, color, 0.38)
+            target_ring.scale.x = target_ring.scale.y = 0.36
+            target_ring.scale.z = 0.025
+            markers.append(target_ring)
+    if status.get('formation_label'):
+        markers.append(label(115, status['formation_label'], 15.4, -2.22, BLUE, 0.32))
     return MarkerArray(markers=markers)
 
 
@@ -112,7 +116,7 @@ def load_office_display_map(map_file):
     return message
 
 
-def make_rviz(directory, mapping=False, map_topic='/robot1/map'):
+def make_rviz(directory, mapping=False, map_topic='/robot1/map', exploring=False):
     def topic(name, reliability='Reliable', durability='Volatile'):
         return {
             'Value': name, 'Reliability Policy': reliability,
@@ -128,7 +132,6 @@ def make_rviz(directory, mapping=False, map_topic='/robot1/map'):
         if mapping and name != 'robot1':
             continue
         color = '; '.join(str(round(channel * 255)) for channel in rgb)
-        laser_color = '; '.join(str(round(channel * 255)) for channel in LASER_COLORS[name])
         displays.append({
             'Class': 'rviz_common/Group', 'Name': f'/{name}', 'Enabled': True,
             'Displays': [
@@ -138,7 +141,7 @@ def make_rviz(directory, mapping=False, map_topic='/robot1/map'):
                  'Offset': {'X': 0, 'Y': 0, 'Z': 0.13}, 'Pose Style': 'None'},
                 {'Class': 'rviz_default_plugins/LaserScan', 'Name': 'Laser Scan', 'Enabled': True,
                  'Topic': topic(f'/{name}/scan', reliability='Best Effort'),
-                 'Color Transformer': 'FlatColor', 'Color': laser_color, 'Decay Time': 0,
+                 'Color Transformer': 'FlatColor', 'Color': color, 'Decay Time': 0,
                  'Style': 'Points', 'Size (Pixels)': 2, 'Alpha': 0.48},
                 {'Class': 'rviz_default_plugins/Polygon', 'Name': 'Robot Footprint', 'Enabled': False,
                  'Topic': topic(f'/{name}/local_costmap/published_footprint'), 'Color': color, 'Alpha': 1.0},
@@ -149,10 +152,14 @@ def make_rviz(directory, mapping=False, map_topic='/robot1/map'):
             ],
         })
     if mapping:
-        displays[1]['Displays'] = [displays[1]['Displays'][1]]
+        displays[1]['Displays'] = displays[1]['Displays'][:2] if exploring else [displays[1]['Displays'][1]]
         displays.append({'Class': 'rviz_default_plugins/TF', 'Name': 'Robot TF', 'Enabled': True,
                          'Frame Timeout': 10.0, 'Show Arrows': False, 'Show Names': False,
                          'Marker Scale': 0.65})
+        if exploring:
+            displays.append({'Class': 'rviz_default_plugins/Pose', 'Name': 'Exploration Target',
+                             'Enabled': True, 'Shape': 'Arrow', 'Color': '255; 140; 0',
+                             'Topic': topic('/exploration/target', durability='Transient Local')})
     else:
         displays.extend([
             {'Class': 'rviz_default_plugins/MarkerArray', 'Name': 'Fleet Poses and Goals',
