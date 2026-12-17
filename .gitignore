@@ -6,6 +6,7 @@
 
 # 第三方源码仓库与嵌套 Git 仓库（各自有独立版本管理）
 /rmf_demos/
+/ppt/
 
 # Python 缓存
 __pycache__/

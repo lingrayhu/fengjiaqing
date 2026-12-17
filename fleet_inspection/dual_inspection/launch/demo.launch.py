@@ -12,7 +12,7 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('map', default_value='', description='Saved Nav2 map YAML in Office coordinates'),
         DeclareLaunchArgument('map_repo', default_value='rmf_demos',
-                              description='Legacy argument kept for compatibility; the office world is self-contained'),
+                              description='Path to the Open-RMF rmf_demos checkout'),
         DeclareLaunchArgument('output_dir', default_value='./inspection_runs'),
         DeclareLaunchArgument('auto_inject', default_value='true',
                               description='Automatically submit the E3 inspection'),
@@ -21,6 +21,7 @@ def generate_launch_description():
         DeclareLaunchArgument('gui', default_value='true'),
         DeclareLaunchArgument('rviz', default_value='true'),
         DeclareLaunchArgument('auto_shutdown', default_value='true'),
+        DeclareLaunchArgument('formation', default_value='true'),
         DeclareLaunchArgument('start_delay', default_value='3.0'),
         DeclareLaunchArgument('assignment_interval', default_value='1.5'),
         DeclareLaunchArgument('e2_dwell', default_value='17.0'),

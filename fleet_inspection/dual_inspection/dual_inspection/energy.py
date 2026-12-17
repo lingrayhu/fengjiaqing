@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 
 RESERVE_PERCENT = 22.0
-TARGET_PERCENT = 78.0
+TARGET_PERCENT = 100.0
 MOTION_PER_METRE = 1.35
 IDLE_PER_SECOND = 0.035
 CHARGE_PER_SECOND = 5.0
@@ -23,8 +23,7 @@ class Battery:
 
     def step(self, seconds, charging):
         rate = CHARGE_PER_SECOND if charging else -IDLE_PER_SECOND
-        ceiling = TARGET_PERCENT if charging else 100.0
-        self.percent = max(0.0, min(ceiling, self.percent + seconds * rate))
+        self.percent = max(0.0, min(TARGET_PERCENT, self.percent + seconds * rate))
 
     def forecast(self, drive_seconds, dwell_seconds):
         distance_m = drive_seconds * DESIGN_SPEED

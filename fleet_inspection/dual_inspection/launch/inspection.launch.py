@@ -6,14 +6,14 @@ from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (
     DeclareLaunchArgument, EmitEvent, ExecuteProcess, GroupAction, IncludeLaunchDescription,
-    OpaqueFunction, RegisterEventHandler, SetEnvironmentVariable,
+    OpaqueFunction, RegisterEventHandler, SetEnvironmentVariable, TimerAction,
 )
 from launch.conditions import IfCondition
 from launch.event_handlers import OnProcessExit, OnShutdown
 from launch.events import Shutdown
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
-from launch_ros.actions import Node
+from launch_ros.actions import Node, PushRosNamespace
 from launch_ros.parameter_descriptions import ParameterValue
 
 from dual_inspection.office import HOMES, ROBOT_COLORS, make_world
@@ -51,7 +51,7 @@ def setup(context):
         ),
         ExecuteProcess(cmd=['gzclient'], condition=IfCondition(LaunchConfiguration('gui'))),
     ]
-    for name, pose in HOMES.items():
+    for index, (name, pose) in enumerate(HOMES.items()):
         x, y, yaw = pose
         color = ' '.join(str(channel) for channel in (*ROBOT_COLORS[name], 1.0))
         make_robot(directory, name, color)
@@ -72,15 +72,35 @@ def setup(context):
                  arguments=['--x', '-0.064', '--z', '0.132', '--frame-id', f'{name}/base_link',
                             '--child-frame-id', f'{name}/laser'],
                  remappings=[('/tf_static', 'tf_static')]),
-            GroupAction([IncludeLaunchDescription(
+        ])
+        if world_localization:
+            # The default uses Gazebo odometry. Activate the map server alone
+            # so its lifecycle does not depend on the unused AMCL node.
+            actions.append(TimerAction(period=1.0 + index * 1.0, actions=[GroupAction([
+                PushRosNamespace(name),
+                Node(package='nav2_map_server', executable='map_server', name='map_server',
+                     parameters=[{'use_sim_time': True, 'yaml_filename': str(map_file)}]),
+                Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
+                     name='lifecycle_manager_map', parameters=[{
+                         'use_sim_time': True, 'autostart': True, 'node_names': ['map_server'],
+                     }]),
+                IncludeLaunchDescription(
+                    PythonLaunchDescriptionSource(str(nav2 / 'launch/navigation_launch.py')),
+                    launch_arguments={
+                        'namespace': name, 'use_sim_time': 'true', 'params_file': str(params),
+                        'use_composition': 'False', 'log_level': 'warn',
+                    }.items(),
+                ),
+            ])]))
+        else:
+            actions.append(GroupAction([IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(str(nav2 / 'launch/bringup_launch.py')),
                 launch_arguments={
                     'namespace': name, 'use_namespace': 'true', 'use_sim_time': 'true',
                     'map': str(map_file), 'params_file': str(params),
                     'use_composition': 'False', 'log_level': 'warn',
                 }.items(),
-            )]),
-        ])
+            )]))
     dispatcher = Node(
         package='dual_inspection', executable='dispatcher', output='screen',
         parameters=[{
@@ -96,6 +116,8 @@ def setup(context):
             'start_delay': ParameterValue(LaunchConfiguration('start_delay'), value_type=float),
             'inject_delay': ParameterValue(LaunchConfiguration('inject_delay'), value_type=float),
             'auto_shutdown': ParameterValue(LaunchConfiguration('auto_shutdown'), value_type=bool),
+            'formation': ParameterValue(LaunchConfiguration('formation'), value_type=bool),
+            'formation_map': str(map_file),
             'shutdown_delay': ParameterValue(LaunchConfiguration('shutdown_delay'), value_type=float),
         }],
     )
@@ -122,6 +144,8 @@ def generate_launch_description():
         DeclareLaunchArgument('localization', default_value='world', choices=['world', 'amcl'],
                               description='Use Gazebo world odometry or laser AMCL for navigation'),
         DeclareLaunchArgument('auto_shutdown', default_value='false'),
+        DeclareLaunchArgument('formation', default_value='false',
+                              description='Execute moving formation after inspection and return'),
         DeclareLaunchArgument('shutdown_delay', default_value='5.0'),
         DeclareLaunchArgument('gui', default_value='false'),
         DeclareLaunchArgument('rviz', default_value='true'),

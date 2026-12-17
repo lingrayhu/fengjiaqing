@@ -4,6 +4,8 @@ from pathlib import Path
 
 import yaml
 
+LASER_HEIGHT = 0.132
+LASER_MIN_RANGE = 0.12
 
 ROBOT_MODEL = 'turtlebot3_waffle_pi'
 
@@ -74,8 +76,8 @@ def make_robot(directory, name, color, namespaced_tf=True):
       <geometry><mesh><uri>{lidar_mesh}</uri><scale>0.001 0.001 0.001</scale></mesh></geometry>
       <material><ambient>0.18 0.19 0.21 1</ambient><diffuse>0.18 0.19 0.21 1</diffuse></material></visual>
     <sensor name="lidar" type="ray"><pose>-0.064 0 0.132 0 0 0</pose><always_on>true</always_on>
-      <visualize>true</visualize><update_rate>12</update_rate>
-      <ray><scan><horizontal><samples>90</samples>
+      <visualize>false</visualize><update_rate>12</update_rate>
+      <ray><scan><horizontal><samples>360</samples>
       <min_angle>-3.141593</min_angle><max_angle>3.141593</max_angle></horizontal></scan>
       <range><min>0.12</min><max>10.0</max><resolution>0.01</resolution></range></ray>
       <plugin name="{name}_lidar" filename="libgazebo_ros_ray_sensor.so">
